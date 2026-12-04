@@ -62,9 +62,9 @@ export async function POST(req: NextRequest) {
     const { error: updateError } = await supabaseAdmin
       .from('transactions')
       .update({ status: 'FAILED' })
+      .eq('id', transactionId)
       .eq('user_id', user.id)
-      .eq('status', 'PENDING')
-      .eq('title', 'Upgrade Keanggotaan PREMIUM');
+      .eq('status', 'PENDING');
 
     if (updateError) {
       console.error('Failed to cancel transaction in database:', updateError);

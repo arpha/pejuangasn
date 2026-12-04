@@ -23,12 +23,13 @@ import { toast } from 'sonner';
 
 import { supabase } from '@/lib/supabase';
 import { useAuthStore } from '@/store/useAuthStore';
+import { useProgramAccess } from '@/hooks/useProgramAccess';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle, CardFooter } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Tabs, TabsList, TabsTrigger, TabsContent } from '@/components/ui/tabs';
-import { Package, Question } from '@/types';
+import type { GroupAccessModeType, Package, Question, ScoringModeType } from '@/types';
 
 interface ExamQuestionRelation {
   id: string;
@@ -40,6 +41,7 @@ interface ExamQuestionRelation {
 export default function AdminTryoutManagementPage() {
   const router = useRouter();
   const { profile, loading } = useAuthStore();
+  const { programs, programsById, categoriesByProgram } = useProgramAccess();
 
   const [selectedPkgId, setSelectedPkgId] = useState<string | null>(null);
   
@@ -50,6 +52,13 @@ export default function AdminTryoutManagementPage() {
     description: '',
     type: 'FREE' as 'FREE' | 'PREMIUM',
     category: 'MANDIRI' as 'MANDIRI' | 'KELOMPOK',
+    program_id: '',
+    scoring_mode: 'SKD_BKN' as ScoringModeType,
+    passing_total: 0,
+    points_per_correct: 5,
+    group_access_mode: 'TICKET_ONLY' as GroupAccessModeType,
+    member_price: 0,
+    custom_category_counts: [] as Array<{ category: string; count: number }>,
     duration_minutes: 100,
     passing_twk: 65,
     passing_tiu: 80,
@@ -74,6 +83,13 @@ export default function AdminTryoutManagementPage() {
     description: '',
     type: 'FREE' as 'FREE' | 'PREMIUM',
     category: 'MANDIRI' as 'MANDIRI' | 'KELOMPOK',
+    program_id: '',
+    scoring_mode: 'SKD_BKN' as ScoringModeType,
+    passing_total: 0,
+    points_per_correct: 5,
+    group_access_mode: 'TICKET_ONLY' as GroupAccessModeType,
+    member_price: 0,
+    custom_category_counts: [] as Array<{ category: string; count: number }>,
     duration_minutes: 100,
     passing_twk: 65,
     passing_tiu: 80,
@@ -91,6 +107,12 @@ export default function AdminTryoutManagementPage() {
     tkp_sedang: 0,
     tkp_sulit: 0,
   });
+
+  useEffect(() => {
+    if (!pkgFormData.program_id && programs.length > 0) {
+      setPkgFormData((prev) => ({ ...prev, program_id: programs[0].id }));
+    }
+  }, [programs, pkgFormData.program_id]);
 
   const [isSavingPkg, setIsSavingPkg] = useState(false);
   const [isDeletingPkg, setIsDeletingPkg] = useState(false);
@@ -238,6 +260,16 @@ export default function AdminTryoutManagementPage() {
         description: selectedPkg.description || '',
         type: selectedPkg.type,
         category: selectedPkg.category || 'MANDIRI',
+        program_id: selectedPkg.program_id || programs[0]?.id || '',
+        scoring_mode: selectedPkg.scoring_mode || 'SKD_BKN',
+        passing_total: selectedPkg.scoring_config?.passing_total || 0,
+        points_per_correct: selectedPkg.scoring_config?.points_per_correct || 5,
+        group_access_mode: selectedPkg.group_access_mode || 'TICKET_ONLY',
+        member_price: selectedPkg.member_price || 0,
+        custom_category_counts: (selectedPkg.scoring_config?.category_counts || []).map((c) => ({
+          category: c.category,
+          count: c.count,
+        })),
         duration_minutes: selectedPkg.duration_minutes,
         passing_twk: selectedPkg.passing_twk,
         passing_tiu: selectedPkg.passing_tiu,
@@ -256,7 +288,7 @@ export default function AdminTryoutManagementPage() {
         tkp_sulit: selectedPkg.tkp_sulit || 0
       });
     }
-  }, [selectedPkgId, selectedPkg]);
+  }, [selectedPkgId, selectedPkg, programs]);
 
   // Computed questions mapping
   const currentPkgRelations = relations?.filter(r => r.exam_id === selectedPkgId) || [];
@@ -406,11 +438,17 @@ export default function AdminTryoutManagementPage() {
 
     try {
       const isMandiri = pkgFormData.category === 'MANDIRI';
-      const totalMandiriQ = isMandiri ? (
-        (pkgFormData.twk_mudah || 0) + (pkgFormData.twk_sedang || 0) + (pkgFormData.twk_sulit || 0) +
-        (pkgFormData.tiu_mudah || 0) + (pkgFormData.tiu_sedang || 0) + (pkgFormData.tiu_sulit || 0) +
-        (pkgFormData.tkp_mudah || 0) + (pkgFormData.tkp_sedang || 0) + (pkgFormData.tkp_sulit || 0)
-      ) : 0;
+      const isSkdScoring = pkgFormData.scoring_mode === 'SKD_BKN';
+      const customCategoryCounts = !isSkdScoring
+        ? pkgFormData.custom_category_counts.filter((c) => c.count > 0).map((c) => ({ ...c, difficulty: 'ALL' as const }))
+        : [];
+      const totalMandiriQ = isMandiri
+        ? isSkdScoring
+          ? (pkgFormData.twk_mudah || 0) + (pkgFormData.twk_sedang || 0) + (pkgFormData.twk_sulit || 0) +
+            (pkgFormData.tiu_mudah || 0) + (pkgFormData.tiu_sedang || 0) + (pkgFormData.tiu_sulit || 0) +
+            (pkgFormData.tkp_mudah || 0) + (pkgFormData.tkp_sedang || 0) + (pkgFormData.tkp_sulit || 0)
+          : customCategoryCounts.reduce((acc, c) => acc + c.count, 0)
+        : 0;
 
       const { data, error } = await supabase
         .from('packages')
@@ -419,6 +457,17 @@ export default function AdminTryoutManagementPage() {
           description: pkgFormData.description || null,
           type: pkgFormData.type,
           category: pkgFormData.category,
+          program_id: pkgFormData.program_id || null,
+          scoring_mode: pkgFormData.scoring_mode,
+          scoring_config: isSkdScoring
+            ? {}
+            : {
+                passing_total: pkgFormData.passing_total || 0,
+                points_per_correct: pkgFormData.points_per_correct || 5,
+                category_counts: isMandiri ? customCategoryCounts : [],
+              },
+          group_access_mode: pkgFormData.category === 'KELOMPOK' ? pkgFormData.group_access_mode : 'TICKET_ONLY',
+          member_price: pkgFormData.category === 'KELOMPOK' ? (pkgFormData.member_price || 0) : 0,
           duration_minutes: pkgFormData.duration_minutes,
           total_questions: totalMandiriQ,
           passing_twk: pkgFormData.passing_twk,
@@ -427,15 +476,15 @@ export default function AdminTryoutManagementPage() {
           start_time: pkgFormData.category === 'KELOMPOK' && pkgFormData.start_time ? new Date(pkgFormData.start_time).toISOString() : null,
           end_time: pkgFormData.category === 'KELOMPOK' && pkgFormData.end_time ? new Date(pkgFormData.end_time).toISOString() : null,
           price: pkgFormData.category === 'KELOMPOK' ? pkgFormData.price : 0,
-          twk_mudah: isMandiri ? (pkgFormData.twk_mudah || 0) : 0,
-          twk_sedang: isMandiri ? (pkgFormData.twk_sedang || 0) : 0,
-          twk_sulit: isMandiri ? (pkgFormData.twk_sulit || 0) : 0,
-          tiu_mudah: isMandiri ? (pkgFormData.tiu_mudah || 0) : 0,
-          tiu_sedang: isMandiri ? (pkgFormData.tiu_sedang || 0) : 0,
-          tiu_sulit: isMandiri ? (pkgFormData.tiu_sulit || 0) : 0,
-          tkp_mudah: isMandiri ? (pkgFormData.tkp_mudah || 0) : 0,
-          tkp_sedang: isMandiri ? (pkgFormData.tkp_sedang || 0) : 0,
-          tkp_sulit: isMandiri ? (pkgFormData.tkp_sulit || 0) : 0,
+          twk_mudah: isMandiri && isSkdScoring ? (pkgFormData.twk_mudah || 0) : 0,
+          twk_sedang: isMandiri && isSkdScoring ? (pkgFormData.twk_sedang || 0) : 0,
+          twk_sulit: isMandiri && isSkdScoring ? (pkgFormData.twk_sulit || 0) : 0,
+          tiu_mudah: isMandiri && isSkdScoring ? (pkgFormData.tiu_mudah || 0) : 0,
+          tiu_sedang: isMandiri && isSkdScoring ? (pkgFormData.tiu_sedang || 0) : 0,
+          tiu_sulit: isMandiri && isSkdScoring ? (pkgFormData.tiu_sulit || 0) : 0,
+          tkp_mudah: isMandiri && isSkdScoring ? (pkgFormData.tkp_mudah || 0) : 0,
+          tkp_sedang: isMandiri && isSkdScoring ? (pkgFormData.tkp_sedang || 0) : 0,
+          tkp_sulit: isMandiri && isSkdScoring ? (pkgFormData.tkp_sulit || 0) : 0,
         })
         .select()
         .single();
@@ -449,6 +498,13 @@ export default function AdminTryoutManagementPage() {
         description: '',
         type: 'FREE',
         category: 'MANDIRI',
+        program_id: programs[0]?.id || '',
+        scoring_mode: 'SKD_BKN',
+        passing_total: 0,
+        points_per_correct: 5,
+        group_access_mode: 'TICKET_ONLY',
+        member_price: 0,
+        custom_category_counts: [],
         duration_minutes: 100,
         passing_twk: 65,
         passing_tiu: 80,
@@ -487,11 +543,17 @@ export default function AdminTryoutManagementPage() {
 
     try {
       const isMandiri = editPkgFormData.category === 'MANDIRI';
-      const totalMandiriQ = isMandiri ? (
-        (editPkgFormData.twk_mudah || 0) + (editPkgFormData.twk_sedang || 0) + (editPkgFormData.twk_sulit || 0) +
-        (editPkgFormData.tiu_mudah || 0) + (editPkgFormData.tiu_sedang || 0) + (editPkgFormData.tiu_sulit || 0) +
-        (editPkgFormData.tkp_mudah || 0) + (editPkgFormData.tkp_sedang || 0) + (editPkgFormData.tkp_sulit || 0)
-      ) : (selectedPkg?.total_questions || 0);
+      const isSkdScoring = editPkgFormData.scoring_mode === 'SKD_BKN';
+      const customCategoryCounts = !isSkdScoring
+        ? editPkgFormData.custom_category_counts.filter((c) => c.count > 0).map((c) => ({ ...c, difficulty: 'ALL' as const }))
+        : [];
+      const totalMandiriQ = isMandiri
+        ? isSkdScoring
+          ? (editPkgFormData.twk_mudah || 0) + (editPkgFormData.twk_sedang || 0) + (editPkgFormData.twk_sulit || 0) +
+            (editPkgFormData.tiu_mudah || 0) + (editPkgFormData.tiu_sedang || 0) + (editPkgFormData.tiu_sulit || 0) +
+            (editPkgFormData.tkp_mudah || 0) + (editPkgFormData.tkp_sedang || 0) + (editPkgFormData.tkp_sulit || 0)
+          : customCategoryCounts.reduce((acc, c) => acc + c.count, 0)
+        : (selectedPkg?.total_questions || 0);
 
       const { error } = await supabase
         .from('packages')
@@ -500,6 +562,18 @@ export default function AdminTryoutManagementPage() {
           description: editPkgFormData.description || null,
           type: editPkgFormData.type,
           category: editPkgFormData.category,
+          program_id: editPkgFormData.program_id || null,
+          scoring_mode: editPkgFormData.scoring_mode,
+          scoring_config: isSkdScoring
+            ? {}
+            : {
+                ...(selectedPkg?.scoring_config || {}),
+                passing_total: editPkgFormData.passing_total || 0,
+                points_per_correct: editPkgFormData.points_per_correct || 5,
+                category_counts: isMandiri ? customCategoryCounts : (selectedPkg?.scoring_config?.category_counts || []),
+              },
+          group_access_mode: editPkgFormData.category === 'KELOMPOK' ? editPkgFormData.group_access_mode : 'TICKET_ONLY',
+          member_price: editPkgFormData.category === 'KELOMPOK' ? (editPkgFormData.member_price || 0) : 0,
           duration_minutes: editPkgFormData.duration_minutes,
           total_questions: totalMandiriQ,
           passing_twk: editPkgFormData.passing_twk,
@@ -508,15 +582,15 @@ export default function AdminTryoutManagementPage() {
           start_time: editPkgFormData.category === 'KELOMPOK' && editPkgFormData.start_time ? new Date(editPkgFormData.start_time).toISOString() : null,
           end_time: editPkgFormData.category === 'KELOMPOK' && editPkgFormData.end_time ? new Date(editPkgFormData.end_time).toISOString() : null,
           price: editPkgFormData.category === 'KELOMPOK' ? editPkgFormData.price : 0,
-          twk_mudah: isMandiri ? (editPkgFormData.twk_mudah || 0) : 0,
-          twk_sedang: isMandiri ? (editPkgFormData.twk_sedang || 0) : 0,
-          twk_sulit: isMandiri ? (editPkgFormData.twk_sulit || 0) : 0,
-          tiu_mudah: isMandiri ? (editPkgFormData.tiu_mudah || 0) : 0,
-          tiu_sedang: isMandiri ? (editPkgFormData.tiu_sedang || 0) : 0,
-          tiu_sulit: isMandiri ? (editPkgFormData.tiu_sulit || 0) : 0,
-          tkp_mudah: isMandiri ? (editPkgFormData.tkp_mudah || 0) : 0,
-          tkp_sedang: isMandiri ? (editPkgFormData.tkp_sedang || 0) : 0,
-          tkp_sulit: isMandiri ? (editPkgFormData.tkp_sulit || 0) : 0,
+          twk_mudah: isMandiri && isSkdScoring ? (editPkgFormData.twk_mudah || 0) : 0,
+          twk_sedang: isMandiri && isSkdScoring ? (editPkgFormData.twk_sedang || 0) : 0,
+          twk_sulit: isMandiri && isSkdScoring ? (editPkgFormData.twk_sulit || 0) : 0,
+          tiu_mudah: isMandiri && isSkdScoring ? (editPkgFormData.tiu_mudah || 0) : 0,
+          tiu_sedang: isMandiri && isSkdScoring ? (editPkgFormData.tiu_sedang || 0) : 0,
+          tiu_sulit: isMandiri && isSkdScoring ? (editPkgFormData.tiu_sulit || 0) : 0,
+          tkp_mudah: isMandiri && isSkdScoring ? (editPkgFormData.tkp_mudah || 0) : 0,
+          tkp_sedang: isMandiri && isSkdScoring ? (editPkgFormData.tkp_sedang || 0) : 0,
+          tkp_sulit: isMandiri && isSkdScoring ? (editPkgFormData.tkp_sulit || 0) : 0,
         })
         .eq('id', selectedPkgId);
 
@@ -844,7 +918,12 @@ export default function AdminTryoutManagementPage() {
                         </div>
                         <p className="text-xs text-muted-foreground line-clamp-1">{pkg.description || 'Tidak ada deskripsi'}</p>
                         
-                        <div className="flex items-center gap-3 mt-1 text-[10px] font-semibold text-muted-foreground">
+                        <div className="flex items-center gap-3 mt-1 text-[10px] font-semibold text-muted-foreground flex-wrap">
+                          {pkg.program_id && programsById.get(pkg.program_id) && (
+                            <span className="bg-indigo-500/10 text-indigo-600 dark:text-indigo-400 px-1.5 py-0.5 rounded font-bold">
+                              {programsById.get(pkg.program_id)?.name}
+                            </span>
+                          )}
                           <span className="flex items-center gap-1 bg-muted px-1.5 py-0.5 rounded">
                             Durasi: {pkg.duration_minutes}m
                           </span>
@@ -923,6 +1002,46 @@ export default function AdminTryoutManagementPage() {
                       />
                     </div>
 
+                    {/* Program Dropdown */}
+                    <div className="space-y-1.5">
+                      <Label htmlFor="new_program_id" className="text-xs font-bold text-muted-foreground">Program Belajar *</Label>
+                      <select
+                        id="new_program_id"
+                        value={pkgFormData.program_id}
+                        onChange={(e) => {
+                          const nextProgId = e.target.value;
+                          const prog = programsById.get(nextProgId);
+                          const cats = categoriesByProgram.get(nextProgId) || [];
+                          setPkgFormData((prev) => ({
+                            ...prev,
+                            program_id: nextProgId,
+                            scoring_mode: prog?.group_type === 'SKD' ? 'SKD_BKN' : 'TOTAL_SCORE',
+                            custom_category_counts: cats.map((c) => ({ category: c.code, count: 25 })),
+                          }));
+                        }}
+                        className="w-full h-10 rounded-md border border-input bg-card px-3 text-sm"
+                      >
+                        {programs.map((prog) => (
+                          <option key={prog.id} value={prog.id}>{prog.name} ({prog.code})</option>
+                        ))}
+                      </select>
+                    </div>
+
+                    {/* Scoring Mode Dropdown */}
+                    <div className="space-y-1.5">
+                      <Label htmlFor="new_scoring_mode" className="text-xs font-bold text-muted-foreground">Mode Penilaian *</Label>
+                      <select
+                        id="new_scoring_mode"
+                        value={pkgFormData.scoring_mode}
+                        onChange={(e) => setPkgFormData((prev) => ({ ...prev, scoring_mode: e.target.value as ScoringModeType }))}
+                        className="w-full h-10 rounded-md border border-input bg-card px-3 text-sm"
+                      >
+                        <option value="SKD_BKN">Standar SKD BKN (TWK, TIU, TKP)</option>
+                        <option value="TOTAL_SCORE">Skor Total (SKB / PPPK)</option>
+                        <option value="CUSTOM_SECTIONS">Ambang Batas per Kategori</option>
+                      </select>
+                    </div>
+
                     {/* Type Dropdown */}
                     <div className="space-y-1.5">
                       <Label htmlFor="new_type" className="text-xs font-bold text-muted-foreground">Tipe Paket *</Label>
@@ -980,7 +1099,7 @@ export default function AdminTryoutManagementPage() {
                         </div>
 
                         {/* Price */}
-                        <div className="space-y-1.5 md:col-span-2">
+                        <div className="space-y-1.5">
                           <Label htmlFor="new_price" className="text-xs font-bold text-muted-foreground">Harga Pendaftaran Tiket (Rp) *</Label>
                           <Input 
                             id="new_price"
@@ -993,6 +1112,35 @@ export default function AdminTryoutManagementPage() {
                             className="bg-muted/30 border-border h-10"
                           />
                         </div>
+
+                        {/* Group Access Mode */}
+                        <div className="space-y-1.5">
+                          <Label htmlFor="new_group_access" className="text-xs font-bold text-muted-foreground">Akses Member Keanggotaan</Label>
+                          <select
+                            id="new_group_access"
+                            value={pkgFormData.group_access_mode}
+                            onChange={(e) => setPkgFormData(prev => ({ ...prev, group_access_mode: e.target.value as GroupAccessModeType }))}
+                            className="w-full h-10 rounded-md border border-input bg-card px-3 text-sm"
+                          >
+                            <option value="TICKET_ONLY">Wajib Beli Tiket (Semua User)</option>
+                            <option value="INCLUDED_IN_MEMBERSHIP">Gratis untuk Member Program Ini</option>
+                            <option value="MEMBER_DISCOUNT">Diskon Khusus Member Program</option>
+                          </select>
+                        </div>
+
+                        {pkgFormData.group_access_mode === 'MEMBER_DISCOUNT' && (
+                          <div className="space-y-1.5 md:col-span-2">
+                            <Label htmlFor="new_member_price" className="text-xs font-bold text-muted-foreground">Harga Khusus Member (Rp)</Label>
+                            <Input
+                              id="new_member_price"
+                              type="number"
+                              min="0"
+                              value={pkgFormData.member_price}
+                              onChange={(e) => setPkgFormData(prev => ({ ...prev, member_price: Math.max(0, parseInt(e.target.value) || 0) }))}
+                              className="bg-muted/30 border-border h-10"
+                            />
+                          </div>
+                        )}
                       </>
                     )}
 
@@ -1010,49 +1158,111 @@ export default function AdminTryoutManagementPage() {
                       />
                     </div>
 
-                    {/* Passing TWK */}
-                    <div className="space-y-1.5">
-                      <Label htmlFor="new_passing_twk" className="text-xs font-bold text-muted-foreground">Passing Grade TWK (Standar: 65) *</Label>
-                      <Input 
-                        id="new_passing_twk"
-                        type="number"
-                        min="0"
-                        required
-                        value={pkgFormData.passing_twk}
-                        onChange={(e) => setPkgFormData(prev => ({ ...prev, passing_twk: parseInt(e.target.value) || 0 }))}
-                        className="bg-muted/30 border-border h-10"
-                      />
-                    </div>
+                    {pkgFormData.scoring_mode === 'SKD_BKN' ? (
+                      <>
+                        {/* Passing TWK */}
+                        <div className="space-y-1.5">
+                          <Label htmlFor="new_passing_twk" className="text-xs font-bold text-muted-foreground">Passing Grade TWK (Standar: 65) *</Label>
+                          <Input 
+                            id="new_passing_twk"
+                            type="number"
+                            min="0"
+                            required
+                            value={pkgFormData.passing_twk}
+                            onChange={(e) => setPkgFormData(prev => ({ ...prev, passing_twk: parseInt(e.target.value) || 0 }))}
+                            className="bg-muted/30 border-border h-10"
+                          />
+                        </div>
 
-                    {/* Passing TIU */}
-                    <div className="space-y-1.5">
-                      <Label htmlFor="new_passing_tiu" className="text-xs font-bold text-muted-foreground">Passing Grade TIU (Standar: 80) *</Label>
-                      <Input 
-                        id="new_passing_tiu"
-                        type="number"
-                        min="0"
-                        required
-                        value={pkgFormData.passing_tiu}
-                        onChange={(e) => setPkgFormData(prev => ({ ...prev, passing_tiu: parseInt(e.target.value) || 0 }))}
-                        className="bg-muted/30 border-border h-10"
-                      />
-                    </div>
+                        {/* Passing TIU */}
+                        <div className="space-y-1.5">
+                          <Label htmlFor="new_passing_tiu" className="text-xs font-bold text-muted-foreground">Passing Grade TIU (Standar: 80) *</Label>
+                          <Input 
+                            id="new_passing_tiu"
+                            type="number"
+                            min="0"
+                            required
+                            value={pkgFormData.passing_tiu}
+                            onChange={(e) => setPkgFormData(prev => ({ ...prev, passing_tiu: parseInt(e.target.value) || 0 }))}
+                            className="bg-muted/30 border-border h-10"
+                          />
+                        </div>
 
-                    {/* Passing TKP */}
-                    <div className="space-y-1.5">
-                      <Label htmlFor="new_passing_tkp" className="text-xs font-bold text-muted-foreground">Passing Grade TKP (Standar: 166) *</Label>
-                      <Input 
-                        id="new_passing_tkp"
-                        type="number"
-                        min="0"
-                        required
-                        value={pkgFormData.passing_tkp}
-                        onChange={(e) => setPkgFormData(prev => ({ ...prev, passing_tkp: parseInt(e.target.value) || 0 }))}
-                        className="bg-muted/30 border-border h-10"
-                      />
-                    </div>
+                        {/* Passing TKP */}
+                        <div className="space-y-1.5">
+                          <Label htmlFor="new_passing_tkp" className="text-xs font-bold text-muted-foreground">Passing Grade TKP (Standar: 166) *</Label>
+                          <Input 
+                            id="new_passing_tkp"
+                            type="number"
+                            min="0"
+                            required
+                            value={pkgFormData.passing_tkp}
+                            onChange={(e) => setPkgFormData(prev => ({ ...prev, passing_tkp: parseInt(e.target.value) || 0 }))}
+                            className="bg-muted/30 border-border h-10"
+                          />
+                        </div>
+                      </>
+                    ) : (
+                      <>
+                        <div className="space-y-1.5">
+                          <Label className="text-xs font-bold text-muted-foreground">Ambang Batas Skor Total (Opsional)</Label>
+                          <Input
+                            type="number"
+                            min="0"
+                            value={pkgFormData.passing_total}
+                            onChange={(e) => setPkgFormData(prev => ({ ...prev, passing_total: parseInt(e.target.value) || 0 }))}
+                            className="bg-muted/30 border-border h-10"
+                          />
+                        </div>
+                        <div className="space-y-1.5">
+                          <Label className="text-xs font-bold text-muted-foreground">Poin Per Jawaban Benar</Label>
+                          <Input
+                            type="number"
+                            min="1"
+                            value={pkgFormData.points_per_correct}
+                            onChange={(e) => setPkgFormData(prev => ({ ...prev, points_per_correct: parseInt(e.target.value) || 5 }))}
+                            className="bg-muted/30 border-border h-10"
+                          />
+                        </div>
+                      </>
+                    )}
 
-                    {pkgFormData.category === 'MANDIRI' && (
+                    {pkgFormData.category === 'MANDIRI' && pkgFormData.scoring_mode !== 'SKD_BKN' && (
+                      <div className="md:col-span-2 border-t border-border pt-4 mt-2 space-y-3">
+                        <h4 className="text-sm font-bold text-indigo-600 dark:text-indigo-400">
+                          Alokasi Soal Acak Per Kategori Program
+                        </h4>
+                        <div className="space-y-2 bg-muted/10 p-3 rounded-lg border border-border">
+                          {(categoriesByProgram.get(pkgFormData.program_id) || []).length === 0 ? (
+                            <p className="text-xs text-muted-foreground">Program ini belum memiliki kategori. Tambahkan kategori di menu Program & Paket.</p>
+                          ) : (
+                            (categoriesByProgram.get(pkgFormData.program_id) || []).map((cat) => {
+                              const currentEntry = pkgFormData.custom_category_counts.find((c) => c.category === cat.code);
+                              return (
+                                <div key={cat.id} className="flex items-center justify-between gap-4">
+                                  <span className="text-xs font-semibold">{cat.name} ({cat.code})</span>
+                                  <Input
+                                    type="number"
+                                    min="0"
+                                    className="h-8 w-24 text-right bg-background border-border"
+                                    value={currentEntry?.count ?? 0}
+                                    onChange={(e) => {
+                                      const count = Math.max(0, parseInt(e.target.value) || 0);
+                                      setPkgFormData((prev) => {
+                                        const rest = prev.custom_category_counts.filter((c) => c.category !== cat.code);
+                                        return { ...prev, custom_category_counts: [...rest, { category: cat.code, count }] };
+                                      });
+                                    }}
+                                  />
+                                </div>
+                              );
+                            })
+                          )}
+                        </div>
+                      </div>
+                    )}
+
+                    {pkgFormData.category === 'MANDIRI' && pkgFormData.scoring_mode === 'SKD_BKN' && (
                       <div className="md:col-span-2 border-t border-border pt-4 mt-2 space-y-4">
                         <h4 className="text-sm font-bold text-indigo-600 dark:text-indigo-400">
                           Konfigurasi Alokasi & Keseimbangan Soal Acak
@@ -1570,6 +1780,46 @@ export default function AdminTryoutManagementPage() {
                           />
                         </div>
 
+                        {/* Program Dropdown */}
+                        <div className="space-y-1.5">
+                          <Label htmlFor="edit_program_id" className="text-xs font-bold text-muted-foreground">Program Belajar *</Label>
+                          <select
+                            id="edit_program_id"
+                            value={editPkgFormData.program_id}
+                            onChange={(e) => {
+                              const nextProgId = e.target.value;
+                              const prog = programsById.get(nextProgId);
+                              const cats = categoriesByProgram.get(nextProgId) || [];
+                              setEditPkgFormData((prev) => ({
+                                ...prev,
+                                program_id: nextProgId,
+                                scoring_mode: prog?.group_type === 'SKD' ? 'SKD_BKN' : 'TOTAL_SCORE',
+                                custom_category_counts: cats.map((c) => ({ category: c.code, count: 25 })),
+                              }));
+                            }}
+                            className="w-full h-10 rounded-md border border-input bg-card px-3 text-sm"
+                          >
+                            {programs.map((prog) => (
+                              <option key={prog.id} value={prog.id}>{prog.name} ({prog.code})</option>
+                            ))}
+                          </select>
+                        </div>
+
+                        {/* Scoring Mode Dropdown */}
+                        <div className="space-y-1.5">
+                          <Label htmlFor="edit_scoring_mode" className="text-xs font-bold text-muted-foreground">Mode Penilaian *</Label>
+                          <select
+                            id="edit_scoring_mode"
+                            value={editPkgFormData.scoring_mode}
+                            onChange={(e) => setEditPkgFormData((prev) => ({ ...prev, scoring_mode: e.target.value as ScoringModeType }))}
+                            className="w-full h-10 rounded-md border border-input bg-card px-3 text-sm"
+                          >
+                            <option value="SKD_BKN">Standar SKD BKN (TWK, TIU, TKP)</option>
+                            <option value="TOTAL_SCORE">Skor Total (SKB / PPPK)</option>
+                            <option value="CUSTOM_SECTIONS">Ambang Batas per Kategori</option>
+                          </select>
+                        </div>
+
                         {/* Type Dropdown */}
                         <div className="space-y-1.5">
                           <Label htmlFor="edit_type" className="text-xs font-bold text-muted-foreground">Tipe Paket *</Label>
@@ -1627,7 +1877,7 @@ export default function AdminTryoutManagementPage() {
                             </div>
 
                             {/* Price */}
-                            <div className="space-y-1.5 md:col-span-2">
+                            <div className="space-y-1.5">
                               <Label htmlFor="edit_price" className="text-xs font-bold text-muted-foreground">Harga Pendaftaran Tiket (Rp) *</Label>
                               <Input 
                                 id="edit_price"
@@ -1640,6 +1890,35 @@ export default function AdminTryoutManagementPage() {
                                 className="bg-muted/30 border-border h-10"
                               />
                             </div>
+
+                            {/* Group Access Mode */}
+                            <div className="space-y-1.5">
+                              <Label htmlFor="edit_group_access" className="text-xs font-bold text-muted-foreground">Akses Member Keanggotaan</Label>
+                              <select
+                                id="edit_group_access"
+                                value={editPkgFormData.group_access_mode}
+                                onChange={(e) => setEditPkgFormData(prev => ({ ...prev, group_access_mode: e.target.value as GroupAccessModeType }))}
+                                className="w-full h-10 rounded-md border border-input bg-card px-3 text-sm"
+                              >
+                                <option value="TICKET_ONLY">Wajib Beli Tiket (Semua User)</option>
+                                <option value="INCLUDED_IN_MEMBERSHIP">Gratis untuk Member Program Ini</option>
+                                <option value="MEMBER_DISCOUNT">Diskon Khusus Member Program</option>
+                              </select>
+                            </div>
+
+                            {editPkgFormData.group_access_mode === 'MEMBER_DISCOUNT' && (
+                              <div className="space-y-1.5 md:col-span-2">
+                                <Label htmlFor="edit_member_price" className="text-xs font-bold text-muted-foreground">Harga Khusus Member (Rp)</Label>
+                                <Input
+                                  id="edit_member_price"
+                                  type="number"
+                                  min="0"
+                                  value={editPkgFormData.member_price}
+                                  onChange={(e) => setEditPkgFormData(prev => ({ ...prev, member_price: Math.max(0, parseInt(e.target.value) || 0) }))}
+                                  className="bg-muted/30 border-border h-10"
+                                />
+                              </div>
+                            )}
                           </>
                         )}
 
@@ -1657,49 +1936,111 @@ export default function AdminTryoutManagementPage() {
                           />
                         </div>
 
-                        {/* Passing TWK */}
-                        <div className="space-y-1.5">
-                          <Label htmlFor="edit_passing_twk" className="text-xs font-bold text-muted-foreground">Passing Grade TWK *</Label>
-                          <Input 
-                            id="edit_passing_twk"
-                            type="number"
-                            min="0"
-                            required
-                            value={editPkgFormData.passing_twk}
-                            onChange={(e) => setEditPkgFormData(prev => ({ ...prev, passing_twk: parseInt(e.target.value) || 0 }))}
-                            className="bg-muted/30 border-border h-10"
-                          />
-                        </div>
+                        {editPkgFormData.scoring_mode === 'SKD_BKN' ? (
+                          <>
+                            {/* Passing TWK */}
+                            <div className="space-y-1.5">
+                              <Label htmlFor="edit_passing_twk" className="text-xs font-bold text-muted-foreground">Passing Grade TWK *</Label>
+                              <Input 
+                                id="edit_passing_twk"
+                                type="number"
+                                min="0"
+                                required
+                                value={editPkgFormData.passing_twk}
+                                onChange={(e) => setEditPkgFormData(prev => ({ ...prev, passing_twk: parseInt(e.target.value) || 0 }))}
+                                className="bg-muted/30 border-border h-10"
+                              />
+                            </div>
 
-                        {/* Passing TIU */}
-                        <div className="space-y-1.5">
-                          <Label htmlFor="edit_passing_tiu" className="text-xs font-bold text-muted-foreground">Passing Grade TIU *</Label>
-                          <Input 
-                            id="edit_passing_tiu"
-                            type="number"
-                            min="0"
-                            required
-                            value={editPkgFormData.passing_tiu}
-                            onChange={(e) => setEditPkgFormData(prev => ({ ...prev, passing_tiu: parseInt(e.target.value) || 0 }))}
-                            className="bg-muted/30 border-border h-10"
-                          />
-                        </div>
+                            {/* Passing TIU */}
+                            <div className="space-y-1.5">
+                              <Label htmlFor="edit_passing_tiu" className="text-xs font-bold text-muted-foreground">Passing Grade TIU *</Label>
+                              <Input 
+                                id="edit_passing_tiu"
+                                type="number"
+                                min="0"
+                                required
+                                value={editPkgFormData.passing_tiu}
+                                onChange={(e) => setEditPkgFormData(prev => ({ ...prev, passing_tiu: parseInt(e.target.value) || 0 }))}
+                                className="bg-muted/30 border-border h-10"
+                              />
+                            </div>
 
-                        {/* Passing TKP */}
-                        <div className="space-y-1.5">
-                          <Label htmlFor="edit_passing_tkp" className="text-xs font-bold text-muted-foreground">Passing Grade TKP *</Label>
-                          <Input 
-                            id="edit_passing_tkp"
-                            type="number"
-                            min="0"
-                            required
-                            value={editPkgFormData.passing_tkp}
-                            onChange={(e) => setEditPkgFormData(prev => ({ ...prev, passing_tkp: parseInt(e.target.value) || 0 }))}
-                            className="bg-muted/30 border-border h-10"
-                          />
-                        </div>
+                            {/* Passing TKP */}
+                            <div className="space-y-1.5">
+                              <Label htmlFor="edit_passing_tkp" className="text-xs font-bold text-muted-foreground">Passing Grade TKP *</Label>
+                              <Input 
+                                id="edit_passing_tkp"
+                                type="number"
+                                min="0"
+                                required
+                                value={editPkgFormData.passing_tkp}
+                                onChange={(e) => setEditPkgFormData(prev => ({ ...prev, passing_tkp: parseInt(e.target.value) || 0 }))}
+                                className="bg-muted/30 border-border h-10"
+                              />
+                            </div>
+                          </>
+                        ) : (
+                          <>
+                            <div className="space-y-1.5">
+                              <Label className="text-xs font-bold text-muted-foreground">Ambang Batas Skor Total (Opsional)</Label>
+                              <Input
+                                type="number"
+                                min="0"
+                                value={editPkgFormData.passing_total}
+                                onChange={(e) => setEditPkgFormData(prev => ({ ...prev, passing_total: parseInt(e.target.value) || 0 }))}
+                                className="bg-muted/30 border-border h-10"
+                              />
+                            </div>
+                            <div className="space-y-1.5">
+                              <Label className="text-xs font-bold text-muted-foreground">Poin Per Jawaban Benar</Label>
+                              <Input
+                                type="number"
+                                min="1"
+                                value={editPkgFormData.points_per_correct}
+                                onChange={(e) => setEditPkgFormData(prev => ({ ...prev, points_per_correct: parseInt(e.target.value) || 5 }))}
+                                className="bg-muted/30 border-border h-10"
+                              />
+                            </div>
+                          </>
+                        )}
 
-                        {editPkgFormData.category === 'MANDIRI' && (
+                        {editPkgFormData.category === 'MANDIRI' && editPkgFormData.scoring_mode !== 'SKD_BKN' && (
+                          <div className="md:col-span-2 border-t border-border pt-4 mt-2 space-y-3">
+                            <h4 className="text-sm font-bold text-indigo-600 dark:text-indigo-400">
+                              Alokasi Soal Acak Per Kategori Program
+                            </h4>
+                            <div className="space-y-2 bg-muted/10 p-3 rounded-lg border border-border">
+                              {(categoriesByProgram.get(editPkgFormData.program_id) || []).length === 0 ? (
+                                <p className="text-xs text-muted-foreground">Program ini belum memiliki kategori. Tambahkan kategori di menu Program & Paket.</p>
+                              ) : (
+                                (categoriesByProgram.get(editPkgFormData.program_id) || []).map((cat) => {
+                                  const currentEntry = editPkgFormData.custom_category_counts.find((c) => c.category === cat.code);
+                                  return (
+                                    <div key={cat.id} className="flex items-center justify-between gap-4">
+                                      <span className="text-xs font-semibold">{cat.name} ({cat.code})</span>
+                                      <Input
+                                        type="number"
+                                        min="0"
+                                        className="h-8 w-24 text-right bg-background border-border"
+                                        value={currentEntry?.count ?? 0}
+                                        onChange={(e) => {
+                                          const count = Math.max(0, parseInt(e.target.value) || 0);
+                                          setEditPkgFormData((prev) => {
+                                            const rest = prev.custom_category_counts.filter((c) => c.category !== cat.code);
+                                            return { ...prev, custom_category_counts: [...rest, { category: cat.code, count }] };
+                                          });
+                                        }}
+                                      />
+                                    </div>
+                                  );
+                                })
+                              )}
+                            </div>
+                          </div>
+                        )}
+
+                        {editPkgFormData.category === 'MANDIRI' && editPkgFormData.scoring_mode === 'SKD_BKN' && (
                           <div className="md:col-span-2 border-t border-border pt-4 mt-2 space-y-4">
                             <h4 className="text-sm font-bold text-indigo-600 dark:text-indigo-400">
                               Konfigurasi Alokasi & Keseimbangan Soal Acak

@@ -140,7 +140,7 @@ export default function ExamResultPage() {
       if (!attemptId) return null;
       const { data, error } = await supabase
         .from('exam_attempts')
-        .select('*, packages(title, duration_minutes, total_questions, category)')
+        .select('*, packages(title, duration_minutes, total_questions, category, scoring_mode, scoring_config, passing_twk, passing_tiu, passing_tkp)')
         .eq('id', attemptId)
         .single();
       if (error) throw error;
@@ -243,6 +243,11 @@ export default function ExamResultPage() {
   const activeAttempt = attemptData || fallbackAttempt;
   const qaData = questionsAndAnswers || { questions: fallbackQuestions, userAnswers: {} };
 
+  // Dynamic mode check: SKD_BKN vs TOTAL_SCORE / CUSTOM_SECTIONS (SKB / PPPK)
+  const pkgScoringMode = attemptData?.packages?.scoring_mode || 'SKD_BKN';
+  const hasNonSkdQuestion = qaData.questions.some((q) => !['TWK', 'TIU', 'TKP'].includes(q.category));
+  const isSkdMode = pkgScoringMode === 'SKD_BKN' && !hasNonSkdQuestion;
+
   // Score details
   const scoreTwk = activeAttempt.score_twk;
   const scoreTiu = activeAttempt.score_tiu;
@@ -250,14 +255,23 @@ export default function ExamResultPage() {
   const scoreTotal = activeAttempt.score_total;
   const isPassed = activeAttempt.is_passed;
 
-  // Passing grade targets
-  const targetTwk = 65;
-  const targetTiu = 80;
-  const targetTkp = 166;
+  // Passing grade targets (read from package config when available)
+  const targetTwk = attemptData?.packages?.passing_twk ?? 65;
+  const targetTiu = attemptData?.packages?.passing_tiu ?? 80;
+  const targetTkp = attemptData?.packages?.passing_tkp ?? 166;
 
   const twkPassed = scoreTwk >= targetTwk;
   const tiuPassed = scoreTiu >= targetTiu;
   const tkpPassed = scoreTkp >= targetTkp;
+
+  const dynamicSectionEntries = Object.values(activeAttempt.section_scores || {});
+  const dynamicMaxTotal =
+    attemptData?.packages?.scoring_config?.max_total ||
+    (dynamicSectionEntries.length > 0
+      ? dynamicSectionEntries.reduce((acc, s) => acc + (s.max_score || 0), 0)
+      : qaData.questions.length * (attemptData?.packages?.scoring_config?.points_per_correct ?? 5)) ||
+    550;
+  const reviewCategories = Array.from(new Set(qaData.questions.map((q) => q.category)));
 
   // Analysis & Recommendation Logic
   const getAnalysis = () => {
@@ -310,11 +324,13 @@ export default function ExamResultPage() {
     }> = {};
 
     qaData.questions.forEach((q) => {
-      const sub = q.sub_category || 'Umum';
+      const sub = q.sub_category || q.category || 'Umum';
       const uAns = qaData.userAnswers[q.id];
       const selectedOpt = uAns?.selected_option || null;
       const points = uAns?.points_earned || 0;
-      const isCorrect = q.category !== 'TKP' ? selectedOpt === q.correct_option : points === 5;
+      const isScaleQuestion = Boolean(q.scale_points);
+      const qMaxScale = q.scale_points ? Math.max(0, ...Object.values(q.scale_points)) : 5;
+      const isCorrect = isScaleQuestion ? points === qMaxScale : selectedOpt === q.correct_option;
 
       if (!stats[sub]) {
         stats[sub] = {
@@ -328,9 +344,9 @@ export default function ExamResultPage() {
       }
 
       stats[sub].total += 1;
-      if (q.category === 'TKP') {
+      if (isScaleQuestion) {
         stats[sub].points += points;
-        stats[sub].maxPoints += 5;
+        stats[sub].maxPoints += qMaxScale;
       } else {
         if (isCorrect) {
           stats[sub].correct += 1;
@@ -339,7 +355,7 @@ export default function ExamResultPage() {
     });
 
     return Object.values(stats).map((s) => {
-      const percentage = s.category === 'TKP'
+      const percentage = s.maxPoints > 0
         ? (s.points / s.maxPoints) * 100
         : (s.correct / s.total) * 100;
       return {
@@ -408,7 +424,9 @@ export default function ExamResultPage() {
                 ? 'text-emerald-600 dark:text-emerald-400' 
                 : 'text-rose-600 dark:text-rose-400'
             }`}>{scoreTotal}</p>
-            <p className="text-xs text-muted-foreground mt-1">Maksimal: 550</p>
+            <p className="text-xs text-muted-foreground mt-1">
+              Maksimal: {isSkdMode ? 550 : dynamicMaxTotal}
+            </p>
           </div>
         </CardHeader>
       </Card>
@@ -426,70 +444,100 @@ export default function ExamResultPage() {
       )}
 
       {/* Breakdowns per module */}
-      <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-        {/* TWK */}
-        <Card className="bg-card border-border shadow-sm">
-          <CardHeader className="pb-3 flex flex-row items-center justify-between">
-            <CardTitle className="text-base font-bold text-foreground">TWK (Wawasan Kebangsaan)</CardTitle>
-            <span className={`text-[10px] font-bold px-2 py-0.5 rounded-full ${
-              twkPassed ? 'bg-emerald-500/10 text-emerald-600 dark:text-emerald-400' : 'bg-rose-500/10 text-rose-600 dark:text-rose-400'
-            }`}>
-              {twkPassed ? 'Lolos' : 'Gagal'}
-            </span>
-          </CardHeader>
-          <CardContent>
-            <div className="flex justify-between items-end">
-              <div>
-                <p className="text-2xl font-black text-foreground">{scoreTwk}</p>
-                <p className="text-xs text-muted-foreground mt-1">Passing Grade: {targetTwk}</p>
+      {isSkdMode ? (
+        <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+          {/* TWK */}
+          <Card className="bg-card border-border shadow-sm">
+            <CardHeader className="pb-3 flex flex-row items-center justify-between">
+              <CardTitle className="text-base font-bold text-foreground">TWK (Wawasan Kebangsaan)</CardTitle>
+              <span className={`text-[10px] font-bold px-2 py-0.5 rounded-full ${
+                twkPassed ? 'bg-emerald-500/10 text-emerald-600 dark:text-emerald-400' : 'bg-rose-500/10 text-rose-600 dark:text-rose-400'
+              }`}>
+                {twkPassed ? 'Lolos' : 'Gagal'}
+              </span>
+            </CardHeader>
+            <CardContent>
+              <div className="flex justify-between items-end">
+                <div>
+                  <p className="text-2xl font-black text-foreground">{scoreTwk}</p>
+                  <p className="text-xs text-muted-foreground mt-1">Passing Grade: {targetTwk}</p>
+                </div>
+                <p className="text-xs text-muted-foreground">Maksimal: 150</p>
               </div>
-              <p className="text-xs text-muted-foreground">Maksimal: 150</p>
-            </div>
-          </CardContent>
-        </Card>
+            </CardContent>
+          </Card>
 
-        {/* TIU */}
-        <Card className="bg-card border-border shadow-sm">
-          <CardHeader className="pb-3 flex flex-row items-center justify-between">
-            <CardTitle className="text-base font-bold text-foreground">TIU (Inteligensia Umum)</CardTitle>
-            <span className={`text-[10px] font-bold px-2 py-0.5 rounded-full ${
-              tiuPassed ? 'bg-emerald-500/10 text-emerald-600 dark:text-emerald-400' : 'bg-rose-500/10 text-rose-600 dark:text-rose-400'
-            }`}>
-              {tiuPassed ? 'Lolos' : 'Gagal'}
-            </span>
-          </CardHeader>
-          <CardContent>
-            <div className="flex justify-between items-end">
-              <div>
-                <p className="text-2xl font-black text-foreground">{scoreTiu}</p>
-                <p className="text-xs text-muted-foreground mt-1">Passing Grade: {targetTiu}</p>
+          {/* TIU */}
+          <Card className="bg-card border-border shadow-sm">
+            <CardHeader className="pb-3 flex flex-row items-center justify-between">
+              <CardTitle className="text-base font-bold text-foreground">TIU (Inteligensia Umum)</CardTitle>
+              <span className={`text-[10px] font-bold px-2 py-0.5 rounded-full ${
+                tiuPassed ? 'bg-emerald-500/10 text-emerald-600 dark:text-emerald-400' : 'bg-rose-500/10 text-rose-600 dark:text-rose-400'
+              }`}>
+                {tiuPassed ? 'Lolos' : 'Gagal'}
+              </span>
+            </CardHeader>
+            <CardContent>
+              <div className="flex justify-between items-end">
+                <div>
+                  <p className="text-2xl font-black text-foreground">{scoreTiu}</p>
+                  <p className="text-xs text-muted-foreground mt-1">Passing Grade: {targetTiu}</p>
+                </div>
+                <p className="text-xs text-muted-foreground">Maksimal: 175</p>
               </div>
-              <p className="text-xs text-muted-foreground">Maksimal: 175</p>
-            </div>
-          </CardContent>
-        </Card>
+            </CardContent>
+          </Card>
 
-        {/* TKP */}
-        <Card className="bg-card border-border shadow-sm">
-          <CardHeader className="pb-3 flex flex-row items-center justify-between">
-            <CardTitle className="text-base font-bold text-foreground">TKP (Karakteristik Pribadi)</CardTitle>
-            <span className={`text-[10px] font-bold px-2 py-0.5 rounded-full ${
-              tkpPassed ? 'bg-emerald-500/10 text-emerald-600 dark:text-emerald-400' : 'bg-rose-500/10 text-rose-600 dark:text-rose-400'
-            }`}>
-              {tkpPassed ? 'Lolos' : 'Gagal'}
-            </span>
-          </CardHeader>
-          <CardContent>
-            <div className="flex justify-between items-end">
-              <div>
-                <p className="text-2xl font-black text-foreground">{scoreTkp}</p>
-                <p className="text-xs text-muted-foreground mt-1">Passing Grade: {targetTkp}</p>
+          {/* TKP */}
+          <Card className="bg-card border-border shadow-sm">
+            <CardHeader className="pb-3 flex flex-row items-center justify-between">
+              <CardTitle className="text-base font-bold text-foreground">TKP (Karakteristik Pribadi)</CardTitle>
+              <span className={`text-[10px] font-bold px-2 py-0.5 rounded-full ${
+                tkpPassed ? 'bg-emerald-500/10 text-emerald-600 dark:text-emerald-400' : 'bg-rose-500/10 text-rose-600 dark:text-rose-400'
+              }`}>
+                {tkpPassed ? 'Lolos' : 'Gagal'}
+              </span>
+            </CardHeader>
+            <CardContent>
+              <div className="flex justify-between items-end">
+                <div>
+                  <p className="text-2xl font-black text-foreground">{scoreTkp}</p>
+                  <p className="text-xs text-muted-foreground mt-1">Passing Grade: {targetTkp}</p>
+                </div>
+                <p className="text-xs text-muted-foreground">Maksimal: 225</p>
               </div>
-              <p className="text-xs text-muted-foreground">Maksimal: 225</p>
-            </div>
-          </CardContent>
-        </Card>
-      </div>
+            </CardContent>
+          </Card>
+        </div>
+      ) : dynamicSectionEntries.length > 0 && (
+        <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+          {dynamicSectionEntries.map((sec) => (
+            <Card key={sec.category} className="bg-card border-border shadow-sm">
+              <CardHeader className="pb-3 flex flex-row items-center justify-between">
+                <CardTitle className="text-base font-bold text-foreground">{sec.label || sec.category}</CardTitle>
+                {sec.passing_score > 0 && (
+                  <span className={`text-[10px] font-bold px-2 py-0.5 rounded-full ${
+                    sec.passed ? 'bg-emerald-500/10 text-emerald-600 dark:text-emerald-400' : 'bg-rose-500/10 text-rose-600 dark:text-rose-400'
+                  }`}>
+                    {sec.passed ? 'Lolos' : 'Belum Lolos'}
+                  </span>
+                )}
+              </CardHeader>
+              <CardContent>
+                <div className="flex justify-between items-end">
+                  <div>
+                    <p className="text-2xl font-black text-foreground">{sec.score}</p>
+                    <p className="text-xs text-muted-foreground mt-1">
+                      {sec.passing_score > 0 ? `Passing Grade: ${sec.passing_score}` : `Benar: ${sec.correct}/${sec.total}`}
+                    </p>
+                  </div>
+                  <p className="text-xs text-muted-foreground">Maksimal: {sec.max_score}</p>
+                </div>
+              </CardContent>
+            </Card>
+          ))}
+        </div>
+      )}
 
       {/* Analisis Hasil & Rekomendasi Belajar Card */}
       <Card className="bg-card border-border shadow-sm">
@@ -510,55 +558,66 @@ export default function ExamResultPage() {
               Visualisasi Capaian Skor vs Ambang Batas (Passing Grade)
             </h3>
             <div className="space-y-6">
-              {[
-                {
-                  label: 'TWK (Tes Wawasan Kebangsaan)',
-                  score: scoreTwk,
-                  target: targetTwk,
-                  max: 150,
-                  passed: twkPassed,
-                  colorName: 'TWK',
-                  accentColor: twkPassed ? 'text-emerald-500' : 'text-rose-500',
-                  fillClass: twkPassed ? 'bg-emerald-500' : 'bg-rose-500',
-                  progressPercent: Math.min(100, (scoreTwk / 150) * 100),
-                  targetPercent: (targetTwk / 150) * 100,
-                },
-                {
-                  label: 'TIU (Tes Inteligensia Umum)',
-                  score: scoreTiu,
-                  target: targetTiu,
-                  max: 175,
-                  passed: tiuPassed,
-                  colorName: 'TIU',
-                  accentColor: tiuPassed ? 'text-emerald-500' : 'text-rose-500',
-                  fillClass: tiuPassed ? 'bg-emerald-500' : 'bg-rose-500',
-                  progressPercent: Math.min(100, (scoreTiu / 175) * 100),
-                  targetPercent: (targetTiu / 175) * 100,
-                },
-                {
-                  label: 'TKP (Tes Karakteristik Pribadi)',
-                  score: scoreTkp,
-                  target: targetTkp,
-                  max: 225,
-                  passed: tkpPassed,
-                  colorName: 'TKP',
-                  accentColor: tkpPassed ? 'text-emerald-500' : 'text-rose-500',
-                  fillClass: tkpPassed ? 'bg-emerald-500' : 'bg-rose-500',
-                  progressPercent: Math.min(100, (scoreTkp / 225) * 100),
-                  targetPercent: (targetTkp / 225) * 100,
-                },
-              ].map((item) => (
+              {(isSkdMode
+                ? [
+                    {
+                      label: 'TWK (Tes Wawasan Kebangsaan)',
+                      score: scoreTwk,
+                      target: targetTwk,
+                      max: 150,
+                      passed: twkPassed,
+                      fillClass: twkPassed ? 'bg-emerald-500' : 'bg-rose-500',
+                      progressPercent: Math.min(100, (scoreTwk / 150) * 100),
+                      targetPercent: (targetTwk / 150) * 100,
+                    },
+                    {
+                      label: 'TIU (Tes Inteligensia Umum)',
+                      score: scoreTiu,
+                      target: targetTiu,
+                      max: 175,
+                      passed: tiuPassed,
+                      fillClass: tiuPassed ? 'bg-emerald-500' : 'bg-rose-500',
+                      progressPercent: Math.min(100, (scoreTiu / 175) * 100),
+                      targetPercent: (targetTiu / 175) * 100,
+                    },
+                    {
+                      label: 'TKP (Tes Karakteristik Pribadi)',
+                      score: scoreTkp,
+                      target: targetTkp,
+                      max: 225,
+                      passed: tkpPassed,
+                      fillClass: tkpPassed ? 'bg-emerald-500' : 'bg-rose-500',
+                      progressPercent: Math.min(100, (scoreTkp / 225) * 100),
+                      targetPercent: (targetTkp / 225) * 100,
+                    },
+                  ]
+                : dynamicSectionEntries.map((sec) => {
+                    const max = Math.max(1, sec.max_score || 100);
+                    return {
+                      label: sec.label || sec.category,
+                      score: sec.score,
+                      target: sec.passing_score || 0,
+                      max,
+                      passed: sec.passed,
+                      fillClass: sec.passed ? 'bg-emerald-500' : 'bg-rose-500',
+                      progressPercent: Math.min(100, (sec.score / max) * 100),
+                      targetPercent: sec.passing_score > 0 ? Math.min(100, (sec.passing_score / max) * 100) : 0,
+                    };
+                  })
+              ).map((item) => (
                 <div key={item.label} className="space-y-2">
                   <div className="flex justify-between items-center text-xs font-bold">
                     <span className="text-foreground">{item.label}</span>
                     <div className="flex items-center gap-2">
-                      <span className={`text-[10px] uppercase px-2 py-0.5 rounded-full font-black ${
-                        item.passed 
-                          ? 'bg-emerald-500/10 text-emerald-500' 
-                          : 'bg-rose-500/10 text-rose-500'
-                      }`}>
-                        {item.passed ? 'Lulus PG' : 'Di Bawah PG'}
-                      </span>
+                      {item.target > 0 && (
+                        <span className={`text-[10px] uppercase px-2 py-0.5 rounded-full font-black ${
+                          item.passed 
+                            ? 'bg-emerald-500/10 text-emerald-500' 
+                            : 'bg-rose-500/10 text-rose-500'
+                        }`}>
+                          {item.passed ? 'Lulus PG' : 'Di Bawah PG'}
+                        </span>
+                      )}
                       <span className="text-muted-foreground font-mono">
                         {item.score} <span className="text-[10px]">/ {item.max}</span>
                       </span>
@@ -576,49 +635,50 @@ export default function ExamResultPage() {
                     </div>
 
                     {/* Passing Grade Target Line/Marker */}
-                    <div 
-                      className="absolute top-0 bottom-0 z-10 flex flex-col justify-start items-center"
-                      style={{ left: `${item.targetPercent}%` }}
-                    >
-                      {/* Passing Grade flag/tooltip */}
-                      <span className="absolute -top-6 bg-amber-500 dark:bg-amber-600 text-[9px] text-white px-1.5 py-0.5 rounded-md font-bold shadow-sm whitespace-nowrap -translate-x-1/2">
-                        Target PG: {item.target}
-                      </span>
-                      <div className="h-full border-l-2 border-dashed border-amber-500 dark:border-amber-400" />
-                    </div>
+                    {item.target > 0 && (
+                      <div 
+                        className="absolute top-0 bottom-0 z-10 flex flex-col justify-start items-center"
+                        style={{ left: `${item.targetPercent}%` }}
+                      >
+                        <span className="absolute -top-6 bg-amber-500 dark:bg-amber-600 text-[9px] text-white px-1.5 py-0.5 rounded-md font-bold shadow-sm whitespace-nowrap -translate-x-1/2">
+                          Target PG: {item.target}
+                        </span>
+                        <div className="h-full border-l-2 border-dashed border-amber-500 dark:border-amber-400" />
+                      </div>
+                    )}
                   </div>
                 </div>
               ))}
             </div>
           </div>
 
-          <div className="space-y-4">
-            
-            {/* TWK Analysis */}
-            <div className="flex gap-3 items-start">
-              <span className={`px-2.5 py-1 text-[10px] font-black rounded-lg shrink-0 w-12 text-center uppercase tracking-wider ${
-                twkPassed ? 'bg-emerald-500/10 text-emerald-600 dark:text-emerald-400' : 'bg-rose-500/10 text-rose-600'
-              }`}>TWK</span>
-              <p className="text-xs text-foreground leading-relaxed font-semibold">{analysis.twkText}</p>
-            </div>
+          {isSkdMode && (
+            <div className="space-y-4">
+              {/* TWK Analysis */}
+              <div className="flex gap-3 items-start">
+                <span className={`px-2.5 py-1 text-[10px] font-black rounded-lg shrink-0 w-12 text-center uppercase tracking-wider ${
+                  twkPassed ? 'bg-emerald-500/10 text-emerald-600 dark:text-emerald-400' : 'bg-rose-500/10 text-rose-600'
+                }`}>TWK</span>
+                <p className="text-xs text-foreground leading-relaxed font-semibold">{analysis.twkText}</p>
+              </div>
 
-            {/* TIU Analysis */}
-            <div className="flex gap-3 items-start border-t border-border/40 pt-4">
-              <span className={`px-2.5 py-1 text-[10px] font-black rounded-lg shrink-0 w-12 text-center uppercase tracking-wider ${
-                tiuPassed ? 'bg-emerald-500/10 text-emerald-600 dark:text-emerald-400' : 'bg-rose-500/10 text-rose-600'
-              }`}>TIU</span>
-              <p className="text-xs text-foreground leading-relaxed font-semibold">{analysis.tiuText}</p>
-            </div>
+              {/* TIU Analysis */}
+              <div className="flex gap-3 items-start border-t border-border/40 pt-4">
+                <span className={`px-2.5 py-1 text-[10px] font-black rounded-lg shrink-0 w-12 text-center uppercase tracking-wider ${
+                  tiuPassed ? 'bg-emerald-500/10 text-emerald-600 dark:text-emerald-400' : 'bg-rose-500/10 text-rose-600'
+                }`}>TIU</span>
+                <p className="text-xs text-foreground leading-relaxed font-semibold">{analysis.tiuText}</p>
+              </div>
 
-            {/* TKP Analysis */}
-            <div className="flex gap-3 items-start border-t border-border/40 pt-4">
-              <span className={`px-2.5 py-1 text-[10px] font-black rounded-lg shrink-0 w-12 text-center uppercase tracking-wider ${
-                tkpPassed ? 'bg-emerald-500/10 text-emerald-600 dark:text-emerald-400' : 'bg-rose-500/10 text-rose-600'
-              }`}>TKP</span>
-              <p className="text-xs text-foreground leading-relaxed font-semibold">{analysis.tkpText}</p>
+              {/* TKP Analysis */}
+              <div className="flex gap-3 items-start border-t border-border/40 pt-4">
+                <span className={`px-2.5 py-1 text-[10px] font-black rounded-lg shrink-0 w-12 text-center uppercase tracking-wider ${
+                  tkpPassed ? 'bg-emerald-500/10 text-emerald-600 dark:text-emerald-400' : 'bg-rose-500/10 text-rose-600'
+                }`}>TKP</span>
+                <p className="text-xs text-foreground leading-relaxed font-semibold">{analysis.tkpText}</p>
+              </div>
             </div>
-
-          </div>
+          )}
 
           {/* Analisis Kelemahan Sub-Topik */}
           <div className="space-y-4 border-t border-border/40 pt-6">
@@ -688,32 +748,42 @@ export default function ExamResultPage() {
             
             <div className="grid grid-cols-1 gap-4">
               {/* Generate dynamic suggestion cards with buttons based on performance */}
-              {[
-                {
-                  category: 'TWK',
-                  passed: twkPassed,
-                  target: targetTwk,
-                  score: scoreTwk,
-                  subText: 'Fokus pilar negara, nasionalisme, bela negara, integritas, dan bahasa Indonesia.',
-                  bgClass: 'bg-rose-500/[0.01] border-rose-500/10',
-                },
-                {
-                  category: 'TIU',
-                  passed: tiuPassed,
-                  target: targetTiu,
-                  score: scoreTiu,
-                  subText: 'Fokus logika silogisme, perbandingan kuantitatif, deret angka, dan analitis.',
-                  bgClass: 'bg-rose-500/[0.01] border-rose-500/10',
-                },
-                {
-                  category: 'TKP',
-                  passed: tkpPassed,
-                  target: targetTkp,
-                  score: scoreTkp,
-                  subText: 'Fokus jejaring kerja, pelayanan publik, profesionalisme, dan anti-radikalisme.',
-                  bgClass: 'bg-rose-500/[0.01] border-rose-500/10',
-                },
-              ].map((rec) => {
+              {(isSkdMode
+                ? [
+                    {
+                      category: 'TWK',
+                      passed: twkPassed,
+                      target: targetTwk,
+                      score: scoreTwk,
+                      subText: 'Fokus pilar negara, nasionalisme, bela negara, integritas, dan bahasa Indonesia.',
+                      bgClass: 'bg-rose-500/[0.01] border-rose-500/10',
+                    },
+                    {
+                      category: 'TIU',
+                      passed: tiuPassed,
+                      target: targetTiu,
+                      score: scoreTiu,
+                      subText: 'Fokus logika silogisme, perbandingan kuantitatif, deret angka, dan analitis.',
+                      bgClass: 'bg-rose-500/[0.01] border-rose-500/10',
+                    },
+                    {
+                      category: 'TKP',
+                      passed: tkpPassed,
+                      target: targetTkp,
+                      score: scoreTkp,
+                      subText: 'Fokus jejaring kerja, pelayanan publik, profesionalisme, dan anti-radikalisme.',
+                      bgClass: 'bg-rose-500/[0.01] border-rose-500/10',
+                    },
+                  ]
+                : dynamicSectionEntries.map((sec) => ({
+                    category: sec.category,
+                    passed: sec.passed,
+                    target: sec.passing_score || 0,
+                    score: sec.score,
+                    subText: `Latih kembali soal kategori ${sec.label || sec.category} untuk meningkatkan akurasi.`,
+                    bgClass: 'bg-rose-500/[0.01] border-rose-500/10',
+                  }))
+              ).map((rec) => {
                 if (rec.passed) return null; // Show recommendations only for components that failed
                 return (
                   <div key={rec.category} className={`p-4 border rounded-xl flex flex-col md:flex-row md:items-center justify-between gap-4 ${rec.bgClass}`}>
@@ -752,7 +822,7 @@ export default function ExamResultPage() {
               })}
 
               {/* If passed all categories */}
-              {analysis.failedCategories.length === 0 && (
+              {(isSkdMode ? analysis.failedCategories.length === 0 : isPassed) && (
                 <div className="p-4 border border-emerald-500/15 bg-emerald-500/[0.02] rounded-xl flex flex-col md:flex-row md:items-center justify-between gap-4">
                   <div className="space-y-1">
                     <div className="flex items-center gap-2">
@@ -800,11 +870,13 @@ export default function ExamResultPage() {
         </div>
 
         <Tabs defaultValue="ALL" onValueChange={setActiveFilterTab} className="w-full">
-          <TabsList className="bg-muted border border-border p-1 rounded-xl w-full sm:w-auto">
+          <TabsList className="bg-muted border border-border p-1 rounded-xl w-full sm:w-auto flex-wrap h-auto">
             <TabsTrigger value="ALL" className="rounded-lg font-semibold px-4 py-2 text-xs sm:text-sm">Semua Soal</TabsTrigger>
-            <TabsTrigger value="TWK" className="rounded-lg font-semibold px-4 py-2 text-xs sm:text-sm">TWK</TabsTrigger>
-            <TabsTrigger value="TIU" className="rounded-lg font-semibold px-4 py-2 text-xs sm:text-sm">TIU</TabsTrigger>
-            <TabsTrigger value="TKP" className="rounded-lg font-semibold px-4 py-2 text-xs sm:text-sm">TKP</TabsTrigger>
+            {reviewCategories.map((cat) => (
+              <TabsTrigger key={cat} value={cat} className="rounded-lg font-semibold px-4 py-2 text-xs sm:text-sm">
+                {cat}
+              </TabsTrigger>
+            ))}
           </TabsList>
 
           <TabsContent value={activeFilterTab} className="mt-6 space-y-6">
@@ -812,7 +884,7 @@ export default function ExamResultPage() {
               const uAns = qaData.userAnswers[q.id];
               const selectedOpt = uAns?.selected_option || null;
               const points = uAns?.points_earned || 0;
-              const isCorrect = q.category !== 'TKP' ? selectedOpt === q.correct_option : points === 5;
+              const isCorrect = q.scale_points ? points === Math.max(0, ...Object.values(q.scale_points)) : selectedOpt === q.correct_option;
 
               return (
                 <Card key={q.id} className="bg-card border-border shadow-sm overflow-hidden">

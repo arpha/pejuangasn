@@ -26,6 +26,7 @@ import { toast } from 'sonner';
 import { useSearchParams } from 'next/navigation';
 import { supabase } from '@/lib/supabase';
 import { useAuthStore } from '@/store/useAuthStore';
+import { useProgramAccess } from '@/hooks/useProgramAccess';
 import { Card, CardContent, CardDescription, CardFooter, CardHeader, CardTitle } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
@@ -36,7 +37,9 @@ import { useStudyTracker } from '@/hooks/useStudyTracker';
 
 export default function LatihanSoalPage() {
   const { profile } = useAuthStore();
-  const [selectedCategory, setSelectedCategory] = useState<'TWK' | 'TIU' | 'TKP' | null>(null);
+  const { programs, categoriesByProgram, canAccessProgram } = useProgramAccess();
+  const [selectedProgramId, setSelectedProgramId] = useState<string>('');
+  const [selectedCategory, setSelectedCategory] = useState<string | null>(null);
   const [selectedSubCategory, setSelectedSubCategory] = useState<string | null>(null);
   const [currentIndex, setCurrentIndex] = useState(0);
   const [selectedOption, setSelectedOption] = useState<string | null>(null);
@@ -77,6 +80,29 @@ export default function LatihanSoalPage() {
     enabled: isPracticing && !!profile?.id,
   });
 
+  // Default selectedProgramId to first program (SKD) when loaded
+  useEffect(() => {
+    if (!selectedProgramId && programs.length > 0) {
+      setSelectedProgramId(programs[0].id);
+    }
+  }, [programs, selectedProgramId]);
+
+  const activeProgram = programs.find((p) => p.id === selectedProgramId) || programs[0];
+  const isSkdProgram = !activeProgram || activeProgram.group_type === 'SKD';
+  const programCategories = activeProgram ? (categoriesByProgram.get(activeProgram.id) || []) : [];
+  const hasProgramAccess = canAccessProgram(activeProgram?.id);
+
+  // Sync drillCategories when switching between SKD and non-SKD programs
+  useEffect(() => {
+    if (!activeProgram) return;
+    if (activeProgram.group_type === 'SKD') {
+      setDrillCategories(['TWK', 'TIU', 'TKP']);
+    } else if (programCategories.length > 0) {
+      setDrillCategories(programCategories.map((c) => c.code));
+    }
+    setDrillSubCategories([]);
+  }, [activeProgram?.id]); // eslint-disable-line react-hooks/exhaustive-deps
+
   // Parse search params for auto configuration
   useEffect(() => {
     const tabParam = searchParams.get('tab');
@@ -95,13 +121,17 @@ export default function LatihanSoalPage() {
     }
   }, [searchParams]);
 
-  // Fetch questions based on category, sub-category, difficulty, and drill mode
+  // Fetch questions based on program, category, sub-category, difficulty, and drill mode
   const { data: questions, isLoading, error } = useQuery({
-    queryKey: ['latihan-questions', selectedCategory, selectedSubCategory, isDrillMode, drillCategories, drillSubCategories, drillDifficulty, profile?.subscription_status],
+    queryKey: ['latihan-questions', activeProgram?.id, selectedCategory, selectedSubCategory, isDrillMode, drillCategories, drillSubCategories, drillDifficulty, hasProgramAccess],
     queryFn: async () => {
       if (!selectedCategory && !isDrillMode) return [];
       
       let query = supabase.from('questions').select('*');
+
+      if (activeProgram?.id && activeProgram.group_type !== 'SKD') {
+        query = query.eq('program_id', activeProgram.id);
+      }
 
       if (isDrillMode) {
         if (drillCategories.length > 0) {
@@ -122,8 +152,8 @@ export default function LatihanSoalPage() {
         }
       }
 
-      // Enforce FREE questions limit & EASY difficulty for non-premium users
-      if (!profile || profile.subscription_status !== 'PREMIUM') {
+      // Enforce FREE questions limit & EASY difficulty for non-member users of this program
+      if (!hasProgramAccess) {
         query = query.eq('type', 'FREE');
         query = query.eq('difficulty', 'MUDAH');
       }
@@ -176,7 +206,7 @@ export default function LatihanSoalPage() {
     return `${mins}:${secs.toString().padStart(2, '0')}`;
   };
 
-  const handleStartLatihan = (category: 'TWK' | 'TIU' | 'TKP', subCategory: string | null = null) => {
+  const handleStartLatihan = (category: string, subCategory: string | null = null) => {
     setIsDrillMode(false);
     setSelectedCategory(category);
     setSelectedSubCategory(subCategory);
@@ -375,8 +405,26 @@ export default function LatihanSoalPage() {
           <div className="flex items-center gap-2 text-indigo-600 dark:text-indigo-400 font-semibold text-sm">
             <BookMarked className="h-4 w-4" /> Mode Mandiri
           </div>
-          <h1 className="text-3xl font-extrabold text-foreground tracking-tight mt-1 bg-gradient-to-r from-indigo-600 to-indigo-400 bg-clip-text text-transparent">Latihan Soal SKD</h1>
+          <h1 className="text-3xl font-extrabold text-foreground tracking-tight mt-1 bg-gradient-to-r from-indigo-600 to-indigo-400 bg-clip-text text-transparent">
+            Latihan Soal {activeProgram?.name || 'SKD'}
+          </h1>
           <p className="text-muted-foreground text-sm max-w-xl">Pilih kategori atau sub-topik kisi-kisi untuk menguji kemampuan Anda dengan pembahasan instan langsung.</p>
+          {programs.length > 1 && (
+            <div className="flex flex-wrap gap-2 pt-3">
+              {programs.map((prog) => (
+                <Button
+                  key={prog.id}
+                  type="button"
+                  size="sm"
+                  variant={activeProgram?.id === prog.id ? 'default' : 'outline'}
+                  onClick={() => setSelectedProgramId(prog.id)}
+                  className="rounded-xl font-bold"
+                >
+                  {prog.name}
+                </Button>
+              ))}
+            </div>
+          )}
         </div>
 
         <Tabs value={activeTab} onValueChange={setActiveTab} className="w-full space-y-6">
@@ -389,59 +437,82 @@ export default function LatihanSoalPage() {
           </TabsList>
 
           <TabsContent value="kategori" className="grid grid-cols-1 md:grid-cols-3 gap-6 mt-6">
-            {/* TWK Card */}
-            <Card className="bg-card border-border hover:border-rose-500/30 hover:shadow-rose-500/[0.02] hover:shadow-lg transition-all duration-300 flex flex-col justify-between overflow-hidden relative group rounded-2xl">
-              <CardHeader className="space-y-4 p-6">
-                <div className="bg-rose-500/10 dark:bg-rose-500/20 p-3 rounded-2xl w-fit text-rose-600 dark:text-rose-400 group-hover:scale-110 transition-transform duration-300">
-                  <BookOpen className="h-6 w-6" />
-                </div>
-                <div className="space-y-1.5">
-                  <CardTitle className="text-xl font-bold text-foreground">TWK (Wawasan Kebangsaan)</CardTitle>
-                  <CardDescription className="text-xs leading-relaxed">Uji pengetahuan pilar negara, nasionalisme, bela negara, integritas, dan bahasa Indonesia.</CardDescription>
-                </div>
-              </CardHeader>
-              <CardFooter className="p-6">
-                <Button onClick={() => handleStartLatihan('TWK')} className="w-full bg-rose-600 hover:bg-rose-700 text-white font-bold h-11 rounded-xl shadow-md flex items-center justify-center gap-2 transition-all duration-300">
-                  Mulai Latihan <ChevronRight className="h-4 w-4" />
-                </Button>
-              </CardFooter>
-            </Card>
+            {isSkdProgram ? (
+              <>
+                {/* TWK Card */}
+                <Card className="bg-card border-border hover:border-rose-500/30 hover:shadow-rose-500/[0.02] hover:shadow-lg transition-all duration-300 flex flex-col justify-between overflow-hidden relative group rounded-2xl">
+                  <CardHeader className="space-y-4 p-6">
+                    <div className="bg-rose-500/10 dark:bg-rose-500/20 p-3 rounded-2xl w-fit text-rose-600 dark:text-rose-400 group-hover:scale-110 transition-transform duration-300">
+                      <BookOpen className="h-6 w-6" />
+                    </div>
+                    <div className="space-y-1.5">
+                      <CardTitle className="text-xl font-bold text-foreground">TWK (Wawasan Kebangsaan)</CardTitle>
+                      <CardDescription className="text-xs leading-relaxed">Uji pengetahuan pilar negara, nasionalisme, bela negara, integritas, dan bahasa Indonesia.</CardDescription>
+                    </div>
+                  </CardHeader>
+                  <CardFooter className="p-6">
+                    <Button onClick={() => handleStartLatihan('TWK')} className="w-full bg-rose-600 hover:bg-rose-700 text-white font-bold h-11 rounded-xl shadow-md flex items-center justify-center gap-2 transition-all duration-300">
+                      Mulai Latihan <ChevronRight className="h-4 w-4" />
+                    </Button>
+                  </CardFooter>
+                </Card>
 
-            {/* TIU Card */}
-            <Card className="bg-card border-border hover:border-indigo-500/30 hover:shadow-indigo-500/[0.02] hover:shadow-lg transition-all duration-300 flex flex-col justify-between overflow-hidden relative group rounded-2xl">
-              <CardHeader className="space-y-4 p-6">
-                <div className="bg-indigo-500/10 dark:bg-indigo-500/20 p-3 rounded-2xl w-fit text-indigo-600 dark:text-indigo-400 group-hover:scale-110 transition-transform duration-300">
-                  <HelpCircle className="h-6 w-6" />
-                </div>
-                <div className="space-y-1.5">
-                  <CardTitle className="text-xl font-bold text-foreground">TIU (Inteligensia Umum)</CardTitle>
-                  <CardDescription className="text-xs leading-relaxed">Latih kemampuan verbal, figural, logika silogisme, analitik, dan perhitungan numerik.</CardDescription>
-                </div>
-              </CardHeader>
-              <CardFooter className="p-6">
-                <Button onClick={() => handleStartLatihan('TIU')} className="w-full bg-indigo-600 hover:bg-indigo-700 text-white font-bold h-11 rounded-xl shadow-md flex items-center justify-center gap-2 transition-all duration-300">
-                  Mulai Latihan <ChevronRight className="h-4 w-4" />
-                </Button>
-              </CardFooter>
-            </Card>
+                {/* TIU Card */}
+                <Card className="bg-card border-border hover:border-indigo-500/30 hover:shadow-indigo-500/[0.02] hover:shadow-lg transition-all duration-300 flex flex-col justify-between overflow-hidden relative group rounded-2xl">
+                  <CardHeader className="space-y-4 p-6">
+                    <div className="bg-indigo-500/10 dark:bg-indigo-500/20 p-3 rounded-2xl w-fit text-indigo-600 dark:text-indigo-400 group-hover:scale-110 transition-transform duration-300">
+                      <HelpCircle className="h-6 w-6" />
+                    </div>
+                    <div className="space-y-1.5">
+                      <CardTitle className="text-xl font-bold text-foreground">TIU (Inteligensia Umum)</CardTitle>
+                      <CardDescription className="text-xs leading-relaxed">Latih kemampuan verbal, figural, logika silogisme, analitik, dan perhitungan numerik.</CardDescription>
+                    </div>
+                  </CardHeader>
+                  <CardFooter className="p-6">
+                    <Button onClick={() => handleStartLatihan('TIU')} className="w-full bg-indigo-600 hover:bg-indigo-700 text-white font-bold h-11 rounded-xl shadow-md flex items-center justify-center gap-2 transition-all duration-300">
+                      Mulai Latihan <ChevronRight className="h-4 w-4" />
+                    </Button>
+                  </CardFooter>
+                </Card>
 
-            {/* TKP Card */}
-            <Card className="bg-card border-border hover:border-emerald-500/30 hover:shadow-emerald-500/[0.02] hover:shadow-lg transition-all duration-300 flex flex-col justify-between overflow-hidden relative group rounded-2xl">
-              <CardHeader className="space-y-4 p-6">
-                <div className="bg-emerald-500/10 dark:bg-emerald-500/20 p-3 rounded-2xl w-fit text-emerald-600 dark:text-emerald-400 group-hover:scale-110 transition-transform duration-300">
-                  <Award className="h-6 w-6" />
-                </div>
-                <div className="space-y-1.5">
-                  <CardTitle className="text-xl font-bold text-foreground">TKP (Karakteristik Pribadi)</CardTitle>
-                  <CardDescription className="text-xs leading-relaxed">Tinjau aspek jejaring kerja, pelayanan publik, profesionalisme, dan kemampuan adaptasi.</CardDescription>
-                </div>
-              </CardHeader>
-              <CardFooter className="p-6">
-                <Button onClick={() => handleStartLatihan('TKP')} className="w-full bg-emerald-600 hover:bg-emerald-700 text-white font-bold h-11 rounded-xl shadow-md flex items-center justify-center gap-2 transition-all duration-300">
-                  Mulai Latihan <ChevronRight className="h-4 w-4" />
-                </Button>
-              </CardFooter>
-            </Card>
+                {/* TKP Card */}
+                <Card className="bg-card border-border hover:border-emerald-500/30 hover:shadow-emerald-500/[0.02] hover:shadow-lg transition-all duration-300 flex flex-col justify-between overflow-hidden relative group rounded-2xl">
+                  <CardHeader className="space-y-4 p-6">
+                    <div className="bg-emerald-500/10 dark:bg-emerald-500/20 p-3 rounded-2xl w-fit text-emerald-600 dark:text-emerald-400 group-hover:scale-110 transition-transform duration-300">
+                      <Award className="h-6 w-6" />
+                    </div>
+                    <div className="space-y-1.5">
+                      <CardTitle className="text-xl font-bold text-foreground">TKP (Karakteristik Pribadi)</CardTitle>
+                      <CardDescription className="text-xs leading-relaxed">Tinjau aspek jejaring kerja, pelayanan publik, profesionalisme, dan kemampuan adaptasi.</CardDescription>
+                    </div>
+                  </CardHeader>
+                  <CardFooter className="p-6">
+                    <Button onClick={() => handleStartLatihan('TKP')} className="w-full bg-emerald-600 hover:bg-emerald-700 text-white font-bold h-11 rounded-xl shadow-md flex items-center justify-center gap-2 transition-all duration-300">
+                      Mulai Latihan <ChevronRight className="h-4 w-4" />
+                    </Button>
+                  </CardFooter>
+                </Card>
+              </>
+            ) : (
+              programCategories.map((cat) => (
+                <Card key={cat.id} className="bg-card border-border hover:border-indigo-500/30 hover:shadow-lg transition-all duration-300 flex flex-col justify-between overflow-hidden relative group rounded-2xl">
+                  <CardHeader className="space-y-4 p-6">
+                    <div className="bg-indigo-500/10 dark:bg-indigo-500/20 p-3 rounded-2xl w-fit text-indigo-600 dark:text-indigo-400 group-hover:scale-110 transition-transform duration-300">
+                      <BookOpen className="h-6 w-6" />
+                    </div>
+                    <div className="space-y-1.5">
+                      <CardTitle className="text-xl font-bold text-foreground">{cat.name} ({cat.code})</CardTitle>
+                      <CardDescription className="text-xs leading-relaxed">Latihan soal kategori {cat.name} pada program {activeProgram?.name}.</CardDescription>
+                    </div>
+                  </CardHeader>
+                  <CardFooter className="p-6">
+                    <Button onClick={() => handleStartLatihan(cat.code)} className="w-full bg-indigo-600 hover:bg-indigo-700 text-white font-bold h-11 rounded-xl shadow-md flex items-center justify-center gap-2 transition-all duration-300">
+                      Mulai Latihan <ChevronRight className="h-4 w-4" />
+                    </Button>
+                  </CardFooter>
+                </Card>
+              ))
+            )}
           </TabsContent>
 
           <TabsContent value="subtopik" className="grid grid-cols-1 md:grid-cols-3 gap-6 mt-6">
@@ -526,7 +597,7 @@ export default function LatihanSoalPage() {
               </CardHeader>
               <CardContent className="space-y-6 p-6">
                 
-                {profile?.subscription_status !== 'PREMIUM' && (
+                {!hasProgramAccess && (
                   <div className="bg-amber-500/10 border border-amber-500/20 rounded-2xl p-4 sm:p-5 flex flex-col md:flex-row items-start md:items-center justify-between gap-4 text-xs text-amber-800 dark:text-amber-300">
                     <div className="flex items-start gap-3 flex-1">
                       <div className="p-2.5 rounded-xl bg-amber-500/20 text-amber-600 dark:text-amber-400 shrink-0">
@@ -553,9 +624,10 @@ export default function LatihanSoalPage() {
                 <div className="space-y-3">
                   <Label className="text-[10px] font-bold text-muted-foreground uppercase tracking-wider">1. Pilih Kategori Utama (Bisa pilih lebih dari satu) *</Label>
                   <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-                    {['TWK', 'TIU', 'TKP'].map((cat) => {
+                    {(isSkdProgram ? ['TWK', 'TIU', 'TKP'] : programCategories.map((c) => c.code)).map((cat) => {
                       const isSelected = drillCategories.includes(cat);
-                      const catName = cat === 'TWK' ? 'Wawasan Kebangsaan' : cat === 'TIU' ? 'Inteligensia Umum' : 'Karakteristik Pribadi';
+                      const catMeta = programCategories.find((c) => c.code === cat);
+                      const catName = cat === 'TWK' ? 'Wawasan Kebangsaan' : cat === 'TIU' ? 'Inteligensia Umum' : cat === 'TKP' ? 'Karakteristik Pribadi' : (catMeta?.name || cat);
                       const colorClass = cat === 'TWK' 
                         ? (isSelected ? 'border-rose-500 bg-rose-500/10 text-rose-600 dark:text-rose-400' : 'border-border bg-card/60 text-muted-foreground')
                         : cat === 'TIU'
@@ -668,19 +740,19 @@ export default function LatihanSoalPage() {
                   <div className="space-y-2">
                     <div className="flex justify-between items-center">
                       <Label className="text-[10px] font-bold text-muted-foreground uppercase tracking-wider">3. Tingkat Kesulitan</Label>
-                      {profile?.subscription_status !== 'PREMIUM' && (
+                      {!hasProgramAccess && (
                         <span className="text-[9px] font-extrabold text-amber-600 dark:text-amber-400 bg-amber-500/10 px-1.5 py-0.5 rounded border border-amber-500/20">
                           Free: Khusus MUDAH 🔒
                         </span>
                       )}
                     </div>
                     <select 
-                      value={profile?.subscription_status !== 'PREMIUM' ? 'MUDAH' : drillDifficulty}
+                      value={!hasProgramAccess ? 'MUDAH' : drillDifficulty}
                       onChange={(e) => setDrillDifficulty(e.target.value as any)}
-                      disabled={profile?.subscription_status !== 'PREMIUM'}
+                      disabled={!hasProgramAccess}
                       className="w-full h-11 rounded-xl border border-border bg-card px-3 py-2 text-xs outline-none focus:ring-1 focus:ring-indigo-500 text-foreground cursor-pointer font-bold disabled:opacity-75 disabled:cursor-not-allowed"
                     >
-                      {profile?.subscription_status !== 'PREMIUM' ? (
+                      {!hasProgramAccess ? (
                         <option value="MUDAH">MUDAH (Khusus Akun Free)</option>
                       ) : (
                         <>

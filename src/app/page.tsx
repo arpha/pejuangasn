@@ -1,4 +1,5 @@
 import Link from 'next/link';
+import { createClient } from '@supabase/supabase-js';
 import { 
   BookOpen, GraduationCap, Award, CheckCircle2, ShieldCheck, ArrowRight, 
   Users, Trophy, Star, BarChart3, Clock, Zap, Target, TrendingUp, 
@@ -7,8 +8,29 @@ import {
 import { Button } from '@/components/ui/button';
 import { ThemeToggle } from '@/components/theme-toggle';
 import { Logo } from '@/components/logo';
+import type { MembershipPlan } from '@/types';
 
-export default function Home() {
+export const revalidate = 60;
+
+export default async function Home() {
+  let dbPlans: MembershipPlan[] = [];
+  try {
+    const url = process.env.NEXT_PUBLIC_SUPABASE_URL;
+    const key = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY;
+    if (url && key) {
+      const supabase = createClient(url, key);
+      const { data } = await supabase
+        .from('membership_plans')
+        .select('*')
+        .eq('is_active', true)
+        .order('sort_order', { ascending: true });
+      if (data && data.length > 0) {
+        dbPlans = data as MembershipPlan[];
+      }
+    }
+  } catch {
+    // Fallback to default pricing cards when DB isn't reachable at build time
+  }
   const features = [
     {
       icon: BookOpen,
@@ -96,6 +118,33 @@ export default function Home() {
       highlighted: true,
     },
   ];
+
+  const dynamicPaidPlans = dbPlans.map((p, idx) => {
+    const discountPct =
+      p.original_price && p.original_price > p.price
+        ? Math.round(((p.original_price - p.price) / p.original_price) * 100)
+        : 0;
+    return {
+      name: p.name,
+      price: `Rp ${new Intl.NumberFormat('id-ID').format(p.price)}`,
+      originalPrice: p.original_price && p.original_price > p.price ? `Rp ${new Intl.NumberFormat('id-ID').format(p.original_price)}` : undefined,
+      discount: discountPct > 0 ? `${discountPct}%` : undefined,
+      period: p.duration_days ? `/ ${p.duration_days} hari` : '/ selamanya',
+      description: p.description || 'Akses penuh materi, latihan soal drill mode, dan tryout CAT.',
+      features: (Array.isArray(p.features) ? p.features : []).map((text) => ({ text, status: 'checked' as const })),
+      cta: `Pilih ${p.name}`,
+      highlighted: idx === 0 || Boolean(p.badge_text),
+      badge: p.badge_text || (idx === 0 ? 'Populer' : undefined),
+    };
+  });
+
+  const displayPlans =
+    dynamicPaidPlans.length > 0
+      ? [
+          { ...plans[0], badge: undefined },
+          ...dynamicPaidPlans,
+        ]
+      : plans.map((p) => ({ ...p, badge: p.highlighted ? 'Populer' : undefined }));
 
   const testimonials = [
     {
@@ -332,52 +381,56 @@ export default function Home() {
             </p>
           </div>
 
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-6 max-w-3xl mx-auto">
-            {plans.map((plan, i) => (
+          <div className={`grid grid-cols-1 md:grid-cols-2 ${displayPlans.length >= 3 ? 'lg:grid-cols-3 max-w-6xl' : 'max-w-3xl'} gap-6 mx-auto`}>
+            {displayPlans.map((plan, i) => (
               <div
                 key={i}
-                className={`relative rounded-2xl p-7 border transition-all duration-300 ${
+                className={`relative rounded-2xl p-7 border transition-all duration-300 flex flex-col justify-between ${
                   plan.highlighted
                     ? 'bg-indigo-50/50 dark:bg-indigo-950/20 border-indigo-300 dark:border-indigo-500/30 shadow-xl shadow-indigo-500/5'
                     : 'bg-white dark:bg-[#1E293B] border-gray-200 dark:border-white/[0.08]'
                 }`}
               >
-                {plan.highlighted && (
-                  <div className="absolute -top-3 left-1/2 -translate-x-1/2 bg-indigo-600 text-white text-[10px] font-black uppercase tracking-widest px-4 py-1 rounded-full">
-                    Populer
+                {plan.badge && (
+                  <div className="absolute -top-3 left-1/2 -translate-x-1/2 bg-indigo-600 text-white text-[10px] font-black uppercase tracking-widest px-4 py-1 rounded-full whitespace-nowrap">
+                    {plan.badge}
                   </div>
                 )}
-                <h3 className="text-xl font-black text-gray-900 dark:text-white">{plan.name}</h3>
-                {'originalPrice' in plan && plan.originalPrice && (
-                  <div className="mt-2 flex items-center gap-2">
-                    <span className="text-sm text-gray-400 dark:text-slate-500 line-through font-bold">{plan.originalPrice}</span>
-                    <span className="text-[10px] font-black uppercase tracking-wider bg-rose-500/10 text-rose-600 dark:text-rose-400 border border-rose-500/20 px-2 py-0.5 rounded-full">Hemat {plan.discount}</span>
-                  </div>
-                )}
-                <div className="mt-1 flex items-baseline gap-1">
-                  <span className="text-4xl font-black text-gray-900 dark:text-white">{plan.price}</span>
-                  {plan.period && <span className="text-sm text-gray-500 dark:text-slate-400 font-bold">{plan.period}</span>}
-                </div>
-                <p className="text-sm text-gray-500 dark:text-slate-400 mt-2">{plan.description}</p>
-                <ul className="mt-6 space-y-3">
-                  {plan.features.map((f, fi) => (
-                    <li
-                      key={fi}
-                      className={`flex items-start gap-2.5 text-sm ${
-                        f.status === 'locked'
-                          ? "text-gray-400 dark:text-slate-500 line-through decoration-gray-300 dark:decoration-slate-700"
-                          : "text-gray-600 dark:text-slate-300"
-                      }`}
-                    >
-                      {f.status === 'checked' ? (
-                        <CheckCircle2 className="h-4 w-4 text-emerald-500 dark:text-emerald-400 mt-0.5 shrink-0" />
-                      ) : (
-                        <Lock className="h-3.5 w-3.5 text-gray-400 dark:text-slate-600 mt-0.5 shrink-0" />
+                <div>
+                  <h3 className="text-xl font-black text-gray-900 dark:text-white">{plan.name}</h3>
+                  {'originalPrice' in plan && plan.originalPrice && (
+                    <div className="mt-2 flex items-center gap-2">
+                      <span className="text-sm text-gray-400 dark:text-slate-500 line-through font-bold">{plan.originalPrice}</span>
+                      {'discount' in plan && plan.discount && (
+                        <span className="text-[10px] font-black uppercase tracking-wider bg-rose-500/10 text-rose-600 dark:text-rose-400 border border-rose-500/20 px-2 py-0.5 rounded-full">Hemat {plan.discount}</span>
                       )}
-                      <span>{f.text}</span>
-                    </li>
-                  ))}
-                </ul>
+                    </div>
+                  )}
+                  <div className="mt-1 flex items-baseline gap-1">
+                    <span className="text-4xl font-black text-gray-900 dark:text-white">{plan.price}</span>
+                    {plan.period && <span className="text-sm text-gray-500 dark:text-slate-400 font-bold">{plan.period}</span>}
+                  </div>
+                  <p className="text-sm text-gray-500 dark:text-slate-400 mt-2">{plan.description}</p>
+                  <ul className="mt-6 space-y-3">
+                    {plan.features.map((f, fi) => (
+                      <li
+                        key={fi}
+                        className={`flex items-start gap-2.5 text-sm ${
+                          f.status === 'locked'
+                            ? "text-gray-400 dark:text-slate-500 line-through decoration-gray-300 dark:decoration-slate-700"
+                            : "text-gray-600 dark:text-slate-300"
+                        }`}
+                      >
+                        {f.status === 'checked' ? (
+                          <CheckCircle2 className="h-4 w-4 text-emerald-500 dark:text-emerald-400 mt-0.5 shrink-0" />
+                        ) : (
+                          <Lock className="h-3.5 w-3.5 text-gray-400 dark:text-slate-600 mt-0.5 shrink-0" />
+                        )}
+                        <span>{f.text}</span>
+                      </li>
+                    ))}
+                  </ul>
+                </div>
                 <Link href="/register" className="block mt-7">
                   <Button className={`w-full h-11 font-extrabold rounded-xl transition-all duration-200 ${
                     plan.highlighted

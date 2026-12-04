@@ -8,6 +8,7 @@ import { toast } from 'sonner';
 
 import { supabase } from '@/lib/supabase';
 import { useAuthStore } from '@/store/useAuthStore';
+import { useProgramAccess } from '@/hooks/useProgramAccess';
 import { useExamStore } from '@/store/useExamStore';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardDescription, CardFooter, CardHeader, CardTitle } from '@/components/ui/card';
@@ -137,6 +138,7 @@ export default function ExamInstructionPage() {
   const packageId = params.packageId as string;
   
   const { profile } = useAuthStore();
+  const { canAccessProgram, isLoading: isLoadingAccess } = useProgramAccess();
   const startExamStore = useExamStore((state) => state.startExam);
 
   // Fetch package details
@@ -190,26 +192,29 @@ export default function ExamInstructionPage() {
 
   // Redirect / check guard effect
   useEffect(() => {
-    if (isLoadingPackage || isLoadingEnrollment || isLoadingAttempts || !examPackage || !profile) return;
+    if (isLoadingPackage || isLoadingEnrollment || isLoadingAttempts || isLoadingAccess || !examPackage || !profile) return;
+
+    const hasProgramAccess = canAccessProgram(examPackage.program_id);
 
     if (examPackage.category !== 'KELOMPOK') {
-      // 1. Limit FREE tryouts to once for FREE users
-      if (examPackage.type === 'FREE' && profile.subscription_status !== 'PREMIUM') {
+      // 1. Limit FREE tryouts to once for non-member users
+      if (examPackage.type === 'FREE' && !hasProgramAccess) {
         if (packageAttempts.length > 0) {
-          toast.error('Batas pengerjaan gratis telah habis. Silakan upgrade ke Premium untuk mengerjakan tryout ini kembali.');
+          toast.error('Batas pengerjaan gratis telah habis. Silakan upgrade paket untuk mengerjakan tryout ini kembali.');
           router.push('/tryout');
           return;
         }
       }
-      // 2. Lock PREMIUM tryouts for FREE users
-      if (examPackage.type === 'PREMIUM' && profile.subscription_status !== 'PREMIUM') {
-        toast.error('Ujian ini hanya untuk member Premium. Silakan upgrade status Premium Anda.');
+      // 2. Lock PREMIUM tryouts for non-member users
+      if (examPackage.type === 'PREMIUM' && !hasProgramAccess) {
+        toast.error('Ujian ini hanya untuk member paket terkait. Silakan aktifkan paket Anda.');
         router.push('/tryout');
         return;
       }
     } else {
-      // 1. Enrollment check
-      if (!isEnrolled) {
+      // 1. Enrollment check (or INCLUDED_IN_MEMBERSHIP)
+      const isIncludedMember = examPackage.group_access_mode === 'INCLUDED_IN_MEMBERSHIP' && hasProgramAccess;
+      if (!isEnrolled && !isIncludedMember) {
         toast.error('Anda harus mendaftar/membeli tiket terlebih dahulu untuk mengikuti tryout kelompok ini.');
         router.push('/tryout');
         return;
@@ -239,7 +244,7 @@ export default function ExamInstructionPage() {
         return;
       }
     }
-  }, [examPackage, isEnrolled, isLoadingPackage, isLoadingEnrollment, isLoadingAttempts, packageAttempts, profile, router]);
+  }, [examPackage, isEnrolled, isLoadingPackage, isLoadingEnrollment, isLoadingAttempts, isLoadingAccess, packageAttempts, profile, router, canAccessProgram]);
 
   // Start Exam Attempt Mutation
   const startAttemptMutation = useMutation({
@@ -280,12 +285,43 @@ export default function ExamInstructionPage() {
       const isMandiri = examPackage.category === 'MANDIRI';
 
       if (isMandiri) {
+        const customCategoryCounts = examPackage.scoring_config?.category_counts;
         const totalDifficultyCounts = 
           (examPackage.twk_mudah || 0) + (examPackage.twk_sedang || 0) + (examPackage.twk_sulit || 0) +
           (examPackage.tiu_mudah || 0) + (examPackage.tiu_sedang || 0) + (examPackage.tiu_sulit || 0) +
           (examPackage.tkp_mudah || 0) + (examPackage.tkp_sedang || 0) + (examPackage.tkp_sulit || 0);
 
-        if (totalDifficultyCounts > 0) {
+        if (customCategoryCounts && customCategoryCounts.length > 0) {
+          try {
+            const { data: rpcData, error: rpcError } = await supabase.rpc('get_random_program_questions', {
+              p_program_id: examPackage.program_id || null,
+              p_category_counts: customCategoryCounts,
+              p_only_free: examPackage.type !== 'PREMIUM',
+            });
+            if (rpcError) throw rpcError;
+            if (rpcData && rpcData.length > 0) {
+              questionsList = rpcData;
+            }
+          } catch (rpcErr) {
+            console.warn('RPC get_random_program_questions failed, falling back to client-side filter:', rpcErr);
+            const { data: bankQuestions } = await supabase.from('questions').select('*');
+            if (bankQuestions && bankQuestions.length > 0) {
+              const picked: Question[] = [];
+              for (const cfg of customCategoryCounts) {
+                const pool = bankQuestions.filter((q) => {
+                  const matchProgram = !examPackage.program_id || q.program_id === examPackage.program_id;
+                  const matchCat = !cfg.category || q.category === cfg.category;
+                  const matchDiff = !cfg.difficulty || cfg.difficulty === 'ALL' || q.difficulty === cfg.difficulty;
+                  const matchType = examPackage.type === 'PREMIUM' || (q.type || 'FREE') === 'FREE';
+                  return matchProgram && matchCat && matchDiff && matchType;
+                });
+                const shuffled = [...pool].sort(() => Math.random() - 0.5);
+                picked.push(...shuffled.slice(0, cfg.count || 0));
+              }
+              questionsList = picked;
+            }
+          }
+        } else if (totalDifficultyCounts > 0) {
           try {
             const { data: rpcData, error: rpcError } = await supabase.rpc('get_random_exam_questions', {
               p_twk_mudah: examPackage.twk_mudah || 0,
@@ -373,10 +409,14 @@ export default function ExamInstructionPage() {
           }
         }
 
-        // Ensure category order remains TWK, TIU, TKP, but questions within each category are shuffled
-        const twkQs = questionsList.filter(q => q.category === 'TWK');
-        const tiuQs = questionsList.filter(q => q.category === 'TIU');
-        const tkpQs = questionsList.filter(q => q.category === 'TKP');
+        // Group and shuffle questions by category (preserving TWK -> TIU -> TKP order for SKD, and keeping all other categories for SKB/PPPK)
+        const groupedMap = new Map<string, Question[]>();
+        questionsList.forEach((q) => {
+          const cat = q.category || 'UMUM';
+          const arr = groupedMap.get(cat) || [];
+          arr.push(q);
+          groupedMap.set(cat, arr);
+        });
 
         const shuffleCategory = (arr: Question[]) => {
           const shuffled = [...arr];
@@ -387,11 +427,17 @@ export default function ExamInstructionPage() {
           return shuffled;
         };
 
-        questionsList = [
-          ...shuffleCategory(twkQs),
-          ...shuffleCategory(tiuQs),
-          ...shuffleCategory(tkpQs)
-        ];
+        const priorityOrder = ['TWK', 'TIU', 'TKP'];
+        const sortedCategories = Array.from(groupedMap.keys()).sort((a, b) => {
+          const idxA = priorityOrder.indexOf(a);
+          const idxB = priorityOrder.indexOf(b);
+          if (idxA !== -1 && idxB !== -1) return idxA - idxB;
+          if (idxA !== -1) return -1;
+          if (idxB !== -1) return 1;
+          return a.localeCompare(b);
+        });
+
+        questionsList = sortedCategories.flatMap((cat) => shuffleCategory(groupedMap.get(cat) || []));
 
         // 3. Pre-populate user_answers for MANDIRI to lock the questions list for this attempt
         if (questionsList.length > 0) {

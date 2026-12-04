@@ -24,6 +24,7 @@ import { toast } from 'sonner';
 
 import { supabase } from '@/lib/supabase';
 import { useAuthStore } from '@/store/useAuthStore';
+import { useProgramAccess } from '@/hooks/useProgramAccess';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardFooter, CardHeader, CardTitle, CardDescription } from '@/components/ui/card';
 import { Material, UserMaterialProgress, Question } from '@/types';
@@ -103,7 +104,7 @@ export default function MaterialDetailPage() {
   const router = useRouter();
   const slug = params.slug as string;
   const { profile } = useAuthStore();
-  const isPremium = profile?.subscription_status === 'PREMIUM';
+  const { canAccessProgram } = useProgramAccess();
 
   // Quiz States
   const [showQuiz, setShowQuiz] = useState(false);
@@ -132,6 +133,7 @@ export default function MaterialDetailPage() {
   });
 
   const activeMaterial = material || fallbackMaterialsMap[slug];
+  const isPremium = canAccessProgram(activeMaterial?.program_id);
 
   // Rekam jam belajar materi (hanya 1 request jika durasi aktif >= 1 menit)
   useStudyTracker({

@@ -26,14 +26,34 @@ import {
 import { toast } from 'sonner';
 
 import { supabase } from '@/lib/supabase';
+import { isMembershipCurrentlyActive } from '@/lib/membership';
 import { useAuthStore } from '@/store/useAuthStore';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
-import { ExamAttempt, Material, UserMaterialProgress, StudyLog } from '@/types';
+import { ExamAttempt, Material, UserMaterialProgress, StudyLog, UserMembership } from '@/types';
 
 export default function DashboardPage() {
   const { profile, setProfile } = useAuthStore();
-  const isPremium = profile?.subscription_status === 'PREMIUM';
+
+  // Fetch user's active memberships
+  const { data: myMemberships = [] } = useQuery<UserMembership[]>({
+    queryKey: ['dashboard-memberships', profile?.id],
+    queryFn: async () => {
+      if (!profile?.id) return [];
+      const { data, error } = await supabase
+        .from('user_memberships')
+        .select('*, membership_plans(*)')
+        .eq('user_id', profile.id)
+        .eq('status', 'ACTIVE');
+      if (error || !data) return [];
+      return (data as UserMembership[]).filter((m) =>
+        isMembershipCurrentlyActive({ status: m.status, expires_at: m.expires_at })
+      );
+    },
+    enabled: !!profile?.id,
+  });
+
+  const isPremium = myMemberships.length > 0 || profile?.subscription_status === 'PREMIUM';
 
   // Fetch attempt history
   const { data: attempts = [], isLoading } = useQuery<ExamAttempt[]>({
@@ -368,7 +388,7 @@ export default function DashboardPage() {
       <div className="flex flex-col md:flex-row md:items-center md:justify-between gap-4">
         <div>
           <h1 className="text-3xl font-extrabold text-foreground tracking-tight">Selamat Datang, {profile?.full_name}!</h1>
-          <p className="text-muted-foreground">Berikut adalah rangkuman performa dan aktivitas belajar SKD CPNS Anda.</p>
+          <p className="text-muted-foreground">Berikut adalah rangkuman performa dan aktivitas belajar ASN Anda.</p>
         </div>
         
         {/* Upgrade / Simulation Button */}
@@ -384,6 +404,45 @@ export default function DashboardPage() {
           {profile?.subscription_status === 'PREMIUM' ? 'Demo: Kembalikan Akun FREE' : 'Demo: Aktifkan Premium'}
         </Button>
       </div>
+
+      {/* Active Memberships Strip */}
+      <Card className="bg-card border-border shadow-sm rounded-2xl">
+        <CardContent className="p-4 sm:p-5 flex flex-col md:flex-row md:items-center justify-between gap-4">
+          <div className="space-y-1.5">
+            <p className="text-xs font-extrabold uppercase tracking-wider text-muted-foreground flex items-center gap-1.5">
+              <Crown className="h-3.5 w-3.5 text-amber-500" /> Keanggotaan Aktif Anda
+            </p>
+            {myMemberships.length > 0 ? (
+              <div className="flex flex-wrap gap-2">
+                {myMemberships.map((um) => (
+                  <span
+                    key={um.id}
+                    className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-bold bg-amber-500/10 text-amber-700 dark:text-amber-300 border border-amber-500/25"
+                  >
+                    {um.membership_plans?.name || 'Paket Premium'}
+                    <span className="text-[10px] opacity-80">
+                      ({um.expires_at
+                        ? `s.d. ${new Date(um.expires_at).toLocaleDateString('id-ID', { day: 'numeric', month: 'short', year: 'numeric' })}`
+                        : 'Selamanya'})
+                    </span>
+                  </span>
+                ))}
+              </div>
+            ) : (
+              <p className="text-sm font-semibold text-foreground">
+                {profile?.subscription_status === 'PREMIUM'
+                  ? 'Akses Premium Aktif (SKD)'
+                  : 'Akun Gratis — Upgrade paket untuk membuka penuh materi & tryout SKD/SKB.'}
+              </p>
+            )}
+          </div>
+          <Link href="/profil?tab=paket" className="shrink-0">
+            <Button variant="outline" size="sm" className="font-bold rounded-xl border-amber-500/30 text-amber-600 dark:text-amber-400 hover:bg-amber-500/10">
+              {myMemberships.length > 0 ? 'Kelola / Tambah Paket' : 'Lihat Pilihan Paket'} <ChevronRight className="h-4 w-4 ml-1" />
+            </Button>
+          </Link>
+        </CardContent>
+      </Card>
 
       {/* Grid Stats */}
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">

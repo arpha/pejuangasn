@@ -31,6 +31,7 @@ import {
   DialogTitle,
 } from '@/components/ui/dialog';
 import { useAuthStore } from '@/store/useAuthStore';
+import { useProgramAccess } from '@/hooks/useProgramAccess';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle, CardFooter } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -130,6 +131,7 @@ const SUB_CATEGORIES = {
 export default function AdminQuestionsPage() {
   const router = useRouter();
   const { profile, loading } = useAuthStore();
+  const { programs, programsById, categoriesByProgram } = useProgramAccess();
 
   const [isFormOpen, setIsFormOpen] = useState(false);
   const [editingQuestion, setEditingQuestion] = useState<Question | null>(null);
@@ -137,6 +139,7 @@ export default function AdminQuestionsPage() {
   const [addAnother, setAddAnother] = useState(false);
 
   const [searchQuery, setSearchQuery] = useState('');
+  const [programFilter, setProgramFilter] = useState('ALL');
   const [categoryFilter, setCategoryFilter] = useState('ALL');
   const [subCategoryFilter, setSubCategoryFilter] = useState('ALL');
   const [difficultyFilter, setDifficultyFilter] = useState('ALL');
@@ -390,7 +393,8 @@ export default function AdminQuestionsPage() {
   // Form State
   const [formData, setFormData] = useState({
     question_text: '',
-    category: 'TWK' as 'TWK' | 'TIU' | 'TKP',
+    program_id: '',
+    category: 'TWK' as string,
     sub_category: 'Nasionalisme',
     option_a: '',
     option_b: '',
@@ -574,12 +578,22 @@ export default function AdminQuestionsPage() {
     enabled: !!profile && profile.role === 'admin'
   });
 
+  useEffect(() => {
+    if (!formData.program_id && programs.length > 0) {
+      setFormData(prev => ({ ...prev, program_id: programs[0].id }));
+    }
+  }, [programs, formData.program_id]);
+
   // Open form for adding new
   const handleAddNew = () => {
+    const defaultProgId = programs[0]?.id || '';
+    const progCats = categoriesByProgram.get(defaultProgId) || [];
+    const firstCat = progCats[0]?.code || 'TWK';
     setFormData({
       question_text: '',
-      category: 'TWK',
-      sub_category: 'Nasionalisme',
+      program_id: defaultProgId,
+      category: firstCat,
+      sub_category: (SUB_CATEGORIES as Record<string, string[]>)[firstCat]?.[0] || '',
       option_a: '',
       option_b: '',
       option_c: '',
@@ -610,8 +624,9 @@ export default function AdminQuestionsPage() {
   const handleEdit = (q: Question) => {
     setFormData({
       question_text: q.question_text,
+      program_id: q.program_id || programs[0]?.id || '',
       category: q.category,
-      sub_category: q.sub_category || (q.category === 'TWK' ? 'Nasionalisme' : q.category === 'TIU' ? 'Analogi' : 'Pelayanan Publik'),
+      sub_category: q.sub_category || (q.category === 'TWK' ? 'Nasionalisme' : q.category === 'TIU' ? 'Analogi' : q.category === 'TKP' ? 'Pelayanan Publik' : ''),
       option_a: q.option_a,
       option_b: q.option_b,
       option_c: q.option_c,
@@ -678,7 +693,8 @@ export default function AdminQuestionsPage() {
     setIsSaving(true);
 
     try {
-      const isTKP = formData.category === 'TKP';
+      const selectedProgCat = (categoriesByProgram.get(formData.program_id) || []).find(c => c.code === formData.category);
+      const isTKP = formData.category === 'TKP' || selectedProgCat?.scoring_type === 'SCALE_POINTS';
       const scalePoints = isTKP ? {
         A: Number(formData.points_a),
         B: Number(formData.points_b),
@@ -688,8 +704,9 @@ export default function AdminQuestionsPage() {
       } : null;
       const payload = {
         question_text: formData.question_text,
+        program_id: formData.program_id || null,
         category: formData.category,
-        sub_category: formData.sub_category,
+        sub_category: formData.sub_category || null,
         option_a: formData.option_a,
         option_b: formData.option_b,
         option_c: formData.option_c,
@@ -776,17 +793,28 @@ export default function AdminQuestionsPage() {
     }
   };
 
-  // Filter questions based on search query and category tab
+  // Filter questions based on search query, program, and category tab
   const filteredQuestions = questions?.filter((q) => {
     const matchesSearch = q.question_text.toLowerCase().includes(searchQuery.toLowerCase()) ||
                           q.option_a.toLowerCase().includes(searchQuery.toLowerCase()) ||
                           q.option_b.toLowerCase().includes(searchQuery.toLowerCase());
+    const matchesProgram = programFilter === 'ALL' || (q.program_id || programs[0]?.id) === programFilter;
     const matchesCategory = categoryFilter === 'ALL' || q.category === categoryFilter;
     const matchesSubCategory = subCategoryFilter === 'ALL' || q.sub_category === subCategoryFilter;
     const matchesDifficulty = difficultyFilter === 'ALL' || q.difficulty === difficultyFilter;
     const matchesType = typeFilter === 'ALL' || (q.type || 'FREE') === typeFilter;
-    return matchesSearch && matchesCategory && matchesSubCategory && matchesDifficulty && matchesType;
+    return matchesSearch && matchesProgram && matchesCategory && matchesSubCategory && matchesDifficulty && matchesType;
   }) || [];
+
+  const formProgCategories = categoriesByProgram.get(formData.program_id) || [];
+  const availableQuestionCategories = formProgCategories.length > 0
+    ? formProgCategories.map(c => ({ code: c.code, name: c.name }))
+    : [
+        { code: 'TWK', name: 'TWK' },
+        { code: 'TIU', name: 'TIU' },
+        { code: 'TKP', name: 'TKP' },
+      ];
+  const distinctQuestionCategories = Array.from(new Set((questions || []).map(q => q.category).filter(Boolean)));
 
   const totalPages = Math.ceil(filteredQuestions.length / ITEMS_PER_PAGE);
   const paginatedQuestions = filteredQuestions.slice(
@@ -878,16 +906,37 @@ export default function AdminQuestionsPage() {
                 </div>
 
                 <div className="space-y-1.5">
+                  <Label htmlFor="program_id" className="text-sm font-semibold">Program *</Label>
+                  <select
+                    id="program_id"
+                    value={formData.program_id}
+                    onChange={(e) => {
+                      const nextProgId = e.target.value;
+                      const cats = categoriesByProgram.get(nextProgId) || [];
+                      const firstCat = cats[0]?.code || 'TWK';
+                      setFormData(prev => ({
+                        ...prev,
+                        program_id: nextProgId,
+                        category: firstCat,
+                        sub_category: (SUB_CATEGORIES as Record<string, string[]>)[firstCat]?.[0] || ''
+                      }));
+                    }}
+                    className="w-full h-10 rounded-lg border border-input bg-card dark:bg-card/50 px-3 text-sm"
+                  >
+                    {programs.map(p => (
+                      <option key={p.id} value={p.id}>{p.name}</option>
+                    ))}
+                  </select>
+                </div>
+
+                <div className="space-y-1.5">
                   <Label htmlFor="category" className="text-sm font-semibold">Kategori Soal *</Label>
                   <select 
                     id="category"
                     value={formData.category}
                     onChange={(e) => {
-                      const newCat = e.target.value as 'TWK' | 'TIU' | 'TKP';
-                      let defaultSub = 'Nasionalisme';
-                      if (newCat === 'TIU') defaultSub = 'Analogi';
-                      else if (newCat === 'TKP') defaultSub = 'Pelayanan Publik';
-                      
+                      const newCat = e.target.value;
+                      const defaultSub = (SUB_CATEGORIES as Record<string, string[]>)[newCat]?.[0] || '';
                       setFormData(prev => ({ 
                         ...prev, 
                         category: newCat,
@@ -896,24 +945,34 @@ export default function AdminQuestionsPage() {
                     }}
                     className="w-full h-10 rounded-lg border border-input bg-transparent px-3 text-sm transition-colors outline-none focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50 bg-card dark:bg-card/50"
                   >
-                    <option value="TWK">TWK</option>
-                    <option value="TIU">TIU</option>
-                    <option value="TKP">TKP</option>
+                    {availableQuestionCategories.map((c) => (
+                      <option key={c.code} value={c.code}>{c.code}</option>
+                    ))}
                   </select>
                 </div>
 
                 <div className="space-y-1.5">
-                  <Label htmlFor="sub_category" className="text-sm font-semibold">Sub Kategori *</Label>
-                  <select 
-                    id="sub_category"
-                    value={formData.sub_category}
-                    onChange={(e) => setFormData(prev => ({ ...prev, sub_category: e.target.value }))}
-                    className="w-full h-10 rounded-lg border border-input bg-transparent px-3 text-sm transition-colors outline-none focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50 bg-card dark:bg-card/50"
-                  >
-                    {SUB_CATEGORIES[formData.category].map(sub => (
-                      <option key={sub} value={sub}>{sub}</option>
-                    ))}
-                  </select>
+                  <Label htmlFor="sub_category" className="text-sm font-semibold">Sub Kategori</Label>
+                  {(SUB_CATEGORIES as Record<string, string[]>)[formData.category] ? (
+                    <select 
+                      id="sub_category"
+                      value={formData.sub_category}
+                      onChange={(e) => setFormData(prev => ({ ...prev, sub_category: e.target.value }))}
+                      className="w-full h-10 rounded-lg border border-input bg-transparent px-3 text-sm transition-colors outline-none focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50 bg-card dark:bg-card/50"
+                    >
+                      {(SUB_CATEGORIES as Record<string, string[]>)[formData.category].map(sub => (
+                        <option key={sub} value={sub}>{sub}</option>
+                      ))}
+                    </select>
+                  ) : (
+                    <Input
+                      id="sub_category"
+                      value={formData.sub_category}
+                      onChange={(e) => setFormData(prev => ({ ...prev, sub_category: e.target.value }))}
+                      placeholder="Topik soal (opsional)"
+                      className="h-10 bg-muted/30 border-border"
+                    />
+                  )}
                 </div>
 
                 <div className="space-y-1.5">
@@ -1223,6 +1282,22 @@ export default function AdminQuestionsPage() {
               />
             </div>
 
+            {/* Program Filter */}
+            {programs.length > 1 && (
+              <div className="w-full sm:w-44 shrink-0 self-stretch sm:self-auto">
+                <select
+                  value={programFilter}
+                  onChange={(e) => setProgramFilter(e.target.value)}
+                  className="w-full h-10 rounded-xl border border-border bg-card px-3 text-xs font-bold transition-colors outline-none"
+                >
+                  <option value="ALL">Semua Program</option>
+                  {programs.map(p => (
+                    <option key={p.id} value={p.id}>{p.name}</option>
+                  ))}
+                </select>
+              </div>
+            )}
+
             {/* Sub-Category Filter */}
             <div className="w-full sm:w-48 shrink-0 self-stretch sm:self-auto">
               <select
@@ -1232,7 +1307,7 @@ export default function AdminQuestionsPage() {
               >
                 <option value="ALL">Semua Sub Kategori</option>
                 {categoryFilter !== 'ALL' ? (
-                  SUB_CATEGORIES[categoryFilter as 'TWK' | 'TIU' | 'TKP'].map(sub => (
+                  ((SUB_CATEGORIES as Record<string, string[]>)[categoryFilter] || []).map(sub => (
                     <option key={sub} value={sub}>{sub}</option>
                   ))
                 ) : (
@@ -1271,8 +1346,8 @@ export default function AdminQuestionsPage() {
             </div>
 
             {/* Category Filter Tabs */}
-            <div className="flex items-center gap-1.5 bg-muted p-1 rounded-xl shrink-0 self-stretch sm:self-auto justify-center">
-              {['ALL', 'TWK', 'TIU', 'TKP'].map((cat) => (
+            <div className="flex items-center gap-1.5 bg-muted p-1 rounded-xl shrink-0 self-stretch sm:self-auto justify-center flex-wrap">
+              {['ALL', ...(distinctQuestionCategories.length > 0 ? distinctQuestionCategories : ['TWK', 'TIU', 'TKP'])].map((cat) => (
                 <button
                   key={cat}
                   onClick={() => {
@@ -1310,6 +1385,11 @@ export default function AdminQuestionsPage() {
                     {/* Left side info */}
                     <div className="space-y-3 min-w-0 flex-1">
                       <div className="flex items-center gap-2 flex-wrap">
+                        {q.program_id && programsById.get(q.program_id) && (
+                          <span className="inline-flex px-2 py-0.5 rounded text-[10px] font-bold bg-muted text-foreground border border-border">
+                            {programsById.get(q.program_id)?.name}
+                          </span>
+                        )}
                         <span className={`inline-flex px-2 py-0.5 rounded text-[10px] font-extrabold border ${
                           q.category === 'TWK'
                             ? 'bg-rose-500/15 text-rose-600 dark:text-rose-400 border-rose-500/30'

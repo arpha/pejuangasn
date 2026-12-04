@@ -28,6 +28,8 @@ import { toast } from 'sonner';
 
 import { supabase } from '@/lib/supabase';
 import { cn } from '@/lib/utils';
+import { calculatePlanCheckoutPricing, isMembershipCurrentlyActive } from '@/lib/membership';
+import type { MembershipPlan, PlanUpgradeDiscount, UserMembership } from '@/types';
 import { useAuthStore } from '@/store/useAuthStore';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle, CardFooter } from '@/components/ui/card';
@@ -278,6 +280,94 @@ export default function ProfilePage() {
   const [promoCode, setPromoCode] = useState('');
   const [appliedVoucher, setAppliedVoucher] = useState<any | null>(null);
   const [isApplyingVoucher, setIsApplyingVoucher] = useState(false);
+  const [selectedPlanId, setSelectedPlanId] = useState<string | null>(null);
+
+  // Fetch active membership plans catalog
+  const { data: membershipPlans = [] } = useQuery<MembershipPlan[]>({
+    queryKey: ['membership-plans'],
+    queryFn: async () => {
+      const { data, error } = await supabase
+        .from('membership_plans')
+        .select('*')
+        .eq('is_active', true)
+        .order('sort_order', { ascending: true });
+      if (error) {
+        // Fallback smoothly if SQL migration hasn't been executed yet
+        return [
+          {
+            id: 'legacy-skd-premium',
+            slug: 'skd-premium',
+            name: 'SKD Premium',
+            badge_text: 'Terlaris',
+            description: 'Akses penuh materi SKD, latihan soal drill mode, pembahasan lengkap, dan tryout mandiri.',
+            price: 149000,
+            original_price: 298000,
+            member_price: null,
+            duration_days: 180,
+            scope_type: 'SELECTED_PROGRAMS',
+            features: [
+              'Akses Seluruh Modul Materi',
+              'Latihan Soal Tanpa Batas',
+              'Pembahasan Soal Lengkap',
+              'Tryout Mandiri Unlimited',
+            ],
+            commission_type: 'FIXED',
+            commission_value: 10000,
+            is_active: true,
+            sort_order: 1,
+            created_at: new Date().toISOString(),
+          },
+        ] as MembershipPlan[];
+      }
+      return (data || []) as MembershipPlan[];
+    },
+    enabled: !!profile?.id && activeTab === 'paket',
+  });
+
+  // Fetch user's active & past memberships
+  const { data: myMemberships = [], refetch: refetchMemberships } = useQuery<UserMembership[]>({
+    queryKey: ['my-memberships', profile?.id],
+    queryFn: async () => {
+      if (!profile?.id) return [];
+      const { data, error } = await supabase
+        .from('user_memberships')
+        .select('*, membership_plans(*)')
+        .eq('user_id', profile.id)
+        .order('created_at', { ascending: false });
+      if (error) return [];
+      return (data || []) as UserMembership[];
+    },
+    enabled: !!profile?.id && activeTab === 'paket',
+  });
+
+  // Fetch plan upgrade discounts
+  const { data: upgradeDiscounts = [] } = useQuery<PlanUpgradeDiscount[]>({
+    queryKey: ['plan-upgrade-discounts'],
+    queryFn: async () => {
+      const { data, error } = await supabase
+        .from('plan_upgrade_discounts')
+        .select('*')
+        .eq('is_active', true);
+      if (error) return [];
+      return (data || []) as PlanUpgradeDiscount[];
+    },
+    enabled: !!profile?.id && activeTab === 'paket',
+  });
+
+  const activeMemberships = myMemberships.filter((m) =>
+    isMembershipCurrentlyActive({ status: m.status, expires_at: m.expires_at })
+  );
+  const activePlanIds = activeMemberships.map((m) => m.plan_id);
+  const hasAnyActiveMembership = activeMemberships.length > 0 || profile?.subscription_status === 'PREMIUM';
+
+  useEffect(() => {
+    if (!selectedPlanId && membershipPlans.length > 0) {
+      setSelectedPlanId(membershipPlans[0].id);
+    }
+  }, [membershipPlans, selectedPlanId]);
+
+  const selectedPlan = membershipPlans.find((p) => p.id === selectedPlanId) || membershipPlans[0] || null;
+  const isLegacyPlanPlaceholder = selectedPlan?.id === 'legacy-skd-premium';
 
   const handleApplyVoucher = async () => {
     if (!promoCode.trim()) return;
@@ -302,6 +392,13 @@ export default function ProfilePage() {
         return;
       }
 
+      if (!checkoutPackageId && selectedPlan && data.applicable_plan_ids && data.applicable_plan_ids.length > 0) {
+        if (!data.applicable_plan_ids.includes(selectedPlan.id)) {
+          toast.error(`Voucher ${data.code} tidak berlaku untuk paket ${selectedPlan.name}.`);
+          return;
+        }
+      }
+
       setAppliedVoucher(data);
       toast.success(`Voucher ${data.code} berhasil diterapkan!`);
     } catch (err: any) {
@@ -317,21 +414,30 @@ export default function ProfilePage() {
     toast.info('Voucher dihapus.');
   };
 
-  const displayBasePrice = checkoutPackageId && checkoutPackage 
-    ? (checkoutPackage.price || 0) 
-    : 149000;
-  let displayDiscount = 0;
-  if (appliedVoucher) {
-    if (appliedVoucher.discount_percent > 0) {
-      displayDiscount = Math.floor((displayBasePrice * appliedVoucher.discount_percent) / 100);
-    } else if (appliedVoucher.discount_nominal > 0) {
-      displayDiscount = appliedVoucher.discount_nominal;
-    }
-  }
-  const displayFee = paymentType === 'bank_transfer' 
-    ? 4500 
-    : Math.floor((displayBasePrice - displayDiscount) * 0.007);
-  const displayTotalPrice = displayBasePrice - displayDiscount + displayFee;
+  const checkoutPricing = checkoutPackageId && checkoutPackage
+    ? calculatePlanCheckoutPricing({
+        basePrice: checkoutPackage.price || 0,
+        voucher: appliedVoucher,
+        paymentType,
+      })
+    : calculatePlanCheckoutPricing({
+        basePrice: selectedPlan?.price ?? 149000,
+        memberPrice: selectedPlan?.member_price ?? null,
+        hasActiveMembership: Boolean(
+          selectedPlan && hasAnyActiveMembership && !activePlanIds.includes(selectedPlan.id)
+        ),
+        activePlanIds,
+        upgradeDiscounts,
+        planId: selectedPlan && !isLegacyPlanPlaceholder ? selectedPlan.id : null,
+        voucher: appliedVoucher,
+        paymentType,
+      });
+
+  const displayBasePrice = checkoutPricing.basePrice;
+  const displayMemberDiscount = checkoutPricing.memberDiscount;
+  const displayDiscount = checkoutPricing.voucherDiscount;
+  const displayFee = checkoutPricing.transactionFee;
+  const displayTotalPrice = checkoutPricing.totalAmount;
 
   const handleUpgradeNow = async () => {
     const toastId = toast.loading('Membuat invoice pembayaran...');
@@ -357,7 +463,8 @@ export default function ProfilePage() {
           paymentType: paymentType,
           bank: paymentType === 'bank_transfer' ? selectedBank : undefined,
           voucherCode: appliedVoucher?.code || undefined,
-          packageId: checkoutPackageId || undefined
+          packageId: checkoutPackageId || undefined,
+          planId: !checkoutPackageId && selectedPlan && !isLegacyPlanPlaceholder ? selectedPlan.id : undefined,
         })
       });
 
@@ -368,12 +475,19 @@ export default function ProfilePage() {
       }
 
       await refetchTransactions();
+      await refetchMemberships();
 
       // Reset applied voucher on successful checkout
       setAppliedVoucher(null);
       setPromoCode('');
 
-      if (data.isSimulation) {
+      if (data.isFreePromo) {
+        setProfile({
+          ...profile,
+          subscription_status: 'PREMIUM'
+        });
+        toast.success('🎉 Paket keanggotaan berhasil diaktifkan!', { id: toastId });
+      } else if (data.isSimulation) {
         toast.success('🎉 Simulasi Invoice berhasil dibuat! Silakan selesaikan pembayaran.', { id: toastId });
       } else {
         toast.success('Invoice berhasil dibuat! Silakan lakukan pembayaran.', { id: toastId });
@@ -446,8 +560,9 @@ export default function ProfilePage() {
       }
 
       await refetchTransactions();
+      await refetchMemberships();
 
-      // Check if this is a package purchase or premium upgrade
+      // Check if this is a package purchase or membership purchase
       const tx = transactions.find((t: any) => t.id === transactionId);
       if (tx?.package_id) {
         toast.success('🎉 Pembayaran Berhasil! Anda telah terdaftar di tryout ini.', { id: toastId });
@@ -460,7 +575,7 @@ export default function ProfilePage() {
           ...profile,
           subscription_status: 'PREMIUM'
         });
-        toast.success('🎉 Upgrade Berhasil (Mode Simulasi)! Akun Anda aktif sebagai PREMIUM.', { id: toastId });
+        toast.success('🎉 Pembayaran Berhasil (Mode Simulasi)! Paket keanggotaan Anda kini aktif.', { id: toastId });
       }
     } catch (err: any) {
       toast.error('Gagal memproses simulasi: ' + err.message, { id: toastId });
@@ -492,7 +607,10 @@ export default function ProfilePage() {
     if (checkoutPackageId) {
       return tx.package_id === checkoutPackageId;
     }
-    return true; // finds any pending transaction
+    if (selectedPlan && !isLegacyPlanPlaceholder && tx.plan_id) {
+      return tx.plan_id === selectedPlan.id;
+    }
+    return !tx.package_id;
   });
 
   const [timeLeft, setTimeLeft] = useState('');
@@ -606,6 +724,21 @@ export default function ProfilePage() {
         .eq('referrer_id', profile.id)
         .order('created_at', { ascending: false });
       if (error) throw error;
+      return data || [];
+    },
+    enabled: !!profile?.id && activeTab === 'afiliasi' && !!affiliateAccount,
+  });
+
+  // Fetch per-transaction multi-plan affiliate commissions
+  const { data: affiliateCommissions = [] } = useQuery<any[]>({
+    queryKey: ['my-affiliate-commissions', profile?.id],
+    queryFn: async () => {
+      if (!profile?.id) return [];
+      const { data, error } = await supabase
+        .from('affiliate_commissions')
+        .select('id, amount, created_at')
+        .eq('referrer_id', profile.id);
+      if (error) return [];
       return data || [];
     },
     enabled: !!profile?.id && activeTab === 'afiliasi' && !!affiliateAccount,
@@ -1172,15 +1305,141 @@ export default function ProfilePage() {
                         Simulasi: {profile?.subscription_status === 'PREMIUM' ? 'FREE' : 'PREMIUM'}
                       </Button>
                     </div>
+
+                    {activeMemberships.length > 0 && (
+                      <div className="pt-4 border-t border-border/60 space-y-3">
+                        <p className="text-xs font-bold text-muted-foreground uppercase tracking-wider">Paket Keanggotaan Aktif Anda</p>
+                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                          {activeMemberships.map((um) => {
+                            const planName = um.membership_plans?.name || 'Paket Keanggotaan';
+                            const expiryLabel = um.expires_at
+                              ? `Aktif s.d. ${new Date(um.expires_at).toLocaleDateString('id-ID', { day: 'numeric', month: 'short', year: 'numeric' })}`
+                              : 'Aktif Selamanya';
+                            return (
+                              <div key={um.id} className="p-4 rounded-xl border border-amber-500/20 bg-amber-500/[0.04] flex items-center justify-between gap-3">
+                                <div className="min-w-0">
+                                  <p className="font-bold text-sm text-foreground truncate">{planName}</p>
+                                  <p className="text-xs text-muted-foreground mt-0.5">{expiryLabel}</p>
+                                </div>
+                                <Button
+                                  type="button"
+                                  size="sm"
+                                  variant="outline"
+                                  onClick={() => setSelectedPlanId(um.plan_id)}
+                                  className="shrink-0 text-xs font-bold border-amber-500/30 text-amber-600 dark:text-amber-400 hover:bg-amber-500/10"
+                                >
+                                  Perpanjang
+                                </Button>
+                              </div>
+                            );
+                          })}
+                        </div>
+                      </div>
+                    )}
                   </CardContent>
                 </Card>
 
-                {profile?.subscription_status === 'FREE' && pendingTx ? (
+                {/* Multi-Plan Catalog */}
+                {membershipPlans.length > 0 && (
+                  <Card className="bg-card border-border shadow-sm rounded-2xl overflow-hidden">
+                    <CardHeader className="p-6 sm:p-8 pb-4">
+                      <CardTitle className="text-xl font-extrabold text-foreground">Pilihan Paket Keanggotaan</CardTitle>
+                      <CardDescription>Pilih paket yang sesuai kebutuhan Anda (SKD, SKB per formasi, atau Bundling). Member aktif otomatis mendapat harga khusus untuk paket tambahan.</CardDescription>
+                    </CardHeader>
+                    <CardContent className="px-6 sm:px-8 pb-6 pt-0">
+                      <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                        {membershipPlans.map((plan) => {
+                          const isSelected = selectedPlan?.id === plan.id;
+                          const isOwned = activePlanIds.includes(plan.id);
+                          const planPreviewPricing = calculatePlanCheckoutPricing({
+                            basePrice: plan.price,
+                            memberPrice: plan.member_price ?? null,
+                            hasActiveMembership: Boolean(hasAnyActiveMembership && !isOwned),
+                            activePlanIds,
+                            upgradeDiscounts,
+                            planId: plan.id === 'legacy-skd-premium' ? null : plan.id,
+                            paymentType,
+                          });
+                          return (
+                            <button
+                              key={plan.id}
+                              type="button"
+                              onClick={() => {
+                                setSelectedPlanId(plan.id);
+                                setAppliedVoucher(null);
+                              }}
+                              className={cn(
+                                'text-left p-5 rounded-2xl border-2 transition-all duration-200 flex flex-col justify-between gap-3 cursor-pointer',
+                                isSelected
+                                  ? 'border-amber-500 bg-amber-500/[0.04] shadow-sm'
+                                  : 'border-border bg-muted/10 hover:border-amber-500/40 hover:bg-muted/20'
+                              )}
+                            >
+                              <div className="space-y-2 w-full">
+                                <div className="flex items-center justify-between gap-2">
+                                  <span className="font-black text-base text-foreground">{plan.name}</span>
+                                  <div className="flex items-center gap-1.5 shrink-0">
+                                    {isOwned && (
+                                      <span className="px-2 py-0.5 text-[10px] font-bold rounded-full bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 border border-emerald-500/20">
+                                        Aktif
+                                      </span>
+                                    )}
+                                    {plan.badge_text && (
+                                      <span className="px-2 py-0.5 text-[10px] font-bold rounded-full bg-amber-500/15 text-amber-600 dark:text-amber-400 border border-amber-500/20">
+                                        {plan.badge_text}
+                                      </span>
+                                    )}
+                                  </div>
+                                </div>
+                                {plan.description && (
+                                  <p className="text-xs text-muted-foreground leading-relaxed">{plan.description}</p>
+                                )}
+                              </div>
+                              <div className="pt-2 border-t border-border/60 w-full flex items-baseline justify-between gap-2">
+                                <div>
+                                  {planPreviewPricing.isMemberPriceApplied ? (
+                                    <div className="flex items-baseline gap-2">
+                                      <span className="text-lg font-black text-foreground">
+                                        Rp {new Intl.NumberFormat('id-ID').format(planPreviewPricing.finalProductPrice)}
+                                      </span>
+                                      <span className="text-xs text-muted-foreground line-through">
+                                        Rp {new Intl.NumberFormat('id-ID').format(plan.price)}
+                                      </span>
+                                      <span className="text-[10px] font-bold text-emerald-600 bg-emerald-500/10 px-1.5 py-0.5 rounded">
+                                        Harga Member
+                                      </span>
+                                    </div>
+                                  ) : (
+                                    <div className="flex items-baseline gap-2">
+                                      <span className="text-lg font-black text-foreground">
+                                        Rp {new Intl.NumberFormat('id-ID').format(plan.price)}
+                                      </span>
+                                      {plan.original_price && plan.original_price > plan.price && (
+                                        <span className="text-xs text-muted-foreground line-through">
+                                          Rp {new Intl.NumberFormat('id-ID').format(plan.original_price)}
+                                        </span>
+                                      )}
+                                    </div>
+                                  )}
+                                </div>
+                                <span className="text-[11px] font-semibold text-muted-foreground shrink-0">
+                                  {plan.duration_days ? `${plan.duration_days} hari` : 'Selamanya'}
+                                </span>
+                              </div>
+                            </button>
+                          );
+                        })}
+                      </div>
+                    </CardContent>
+                  </Card>
+                )}
+
+                {pendingTx ? (
                   <Card className="bg-card border-amber-500/30 shadow-md overflow-hidden relative border-2 bg-gradient-to-br from-amber-500/[0.03] via-transparent to-indigo-500/[0.03]">
                     <div className="absolute top-0 right-0 h-32 w-32 bg-gradient-to-bl from-amber-500/20 via-transparent to-transparent rounded-bl-full pointer-events-none" />
                     <CardHeader>
                       <CardTitle className="text-xl font-black text-foreground flex items-center gap-2"><AlertCircle className="h-6 w-6 text-amber-500 animate-pulse" /> Selesaikan Pembayaran</CardTitle>
-                      <CardDescription>Segera bayar untuk mengaktifkan PREMIUM.</CardDescription>
+                      <CardDescription>Segera selesaikan pembayaran untuk <strong>{pendingTx.title}</strong>.</CardDescription>
                     </CardHeader>
                     <CardContent className="space-y-6 pb-6">
                       <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4 bg-muted/40 p-4 border border-border rounded-xl">
@@ -1229,34 +1488,39 @@ export default function ProfilePage() {
                               <li>Pilih <strong className="text-foreground">Transfer</strong> ke <strong className="text-foreground">Virtual Account</strong>.</li>
                               <li>Masukkan nomor VA di atas.</li>
                               <li>Periksa nominal <strong className="text-foreground">Rp {new Intl.NumberFormat('id-ID').format(pendingTx.amount)}</strong>.</li>
-                              <li>Selesaikan. Akun akan otomatis PREMIUM.</li>
+                              <li>Selesaikan. Paket keanggotaan akan otomatis aktif.</li>
                             </ol>
                           </div>
                         </div>
                       )}
                       <div className="pt-4 border-t border-border flex flex-col sm:flex-row justify-end items-center gap-3">
+                        <Button onClick={() => handleSimulatePaymentSuccess(pendingTx.id)} className="w-full sm:w-auto bg-emerald-600 hover:bg-emerald-700 text-white font-bold h-10 rounded-xl px-6">Simulasi Bayar Sukses</Button>
                         <Button onClick={() => handleCancelPayment(pendingTx.id)} disabled={isCancellingCheckout} variant="outline" className="w-full sm:w-auto border-rose-500/30 text-rose-500 hover:bg-rose-500/5 font-bold h-10 rounded-xl px-6">
                           {isCancellingCheckout ? (<><Loader2 className="h-4 w-4 animate-spin mr-2" /> Membatalkan...</>) : 'Batalkan Tagihan'}
                         </Button>
                       </div>
                     </CardContent>
                   </Card>
-                ) : profile?.subscription_status === 'FREE' && (
+                ) : selectedPlan && (
                   <Card className="bg-card border-amber-500/30 shadow-md overflow-hidden relative border-2 bg-gradient-to-br from-amber-500/[0.03] via-transparent to-indigo-500/[0.03]">
                     <div className="absolute top-0 right-0 h-32 w-32 bg-gradient-to-bl from-amber-500/20 via-transparent to-transparent rounded-bl-full pointer-events-none" />
                     <CardHeader>
-                      <CardTitle className="text-xl font-black text-foreground flex items-center gap-2"><Crown className="h-6 w-6 text-amber-500 animate-pulse" /> Upgrade ke Premium KelasKuy!</CardTitle>
-                      <CardDescription>Dapatkan akses penuh ke semua fitur simulasi CAT dan materi berkualitas tinggi.</CardDescription>
+                      <CardTitle className="text-xl font-black text-foreground flex items-center gap-2">
+                        <Crown className="h-6 w-6 text-amber-500 animate-pulse" />
+                        {activePlanIds.includes(selectedPlan.id) ? `Perpanjang ${selectedPlan.name}` : `Aktivasi ${selectedPlan.name}`}
+                      </CardTitle>
+                      <CardDescription>{selectedPlan.description || 'Dapatkan akses penuh ke semua fitur simulasi CAT dan materi berkualitas tinggi.'}</CardDescription>
                     </CardHeader>
                     <CardContent className="space-y-6 pb-6">
-                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-sm font-semibold">
-                        <div className="flex items-center gap-2.5"><Check className="h-4 w-4 text-emerald-500 shrink-0" /> Akses Seluruh Modul Materi</div>
-                        <div className="flex items-center gap-2.5"><Check className="h-4 w-4 text-emerald-500 shrink-0" /> Latihan Soal Tanpa Batas</div>
-                        <div className="flex items-center gap-2.5"><Check className="h-4 w-4 text-emerald-500 shrink-0" /> Pembahasan Soal Lengkap</div>
-                        <div className="flex items-center gap-2.5"><Check className="h-4 w-4 text-emerald-500 shrink-0" /> Fitur Kunci & Kriteria</div>
-                        <div className="flex items-center gap-2.5"><Check className="h-4 w-4 text-emerald-500 shrink-0" /> Prioritas Komunitas & BKN</div>
-                        <div className="flex items-center gap-2.5"><Check className="h-4 w-4 text-emerald-500 shrink-0" /> Bebas Iklan & Selamanya</div>
-                      </div>
+                      {Array.isArray(selectedPlan.features) && selectedPlan.features.length > 0 && (
+                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-sm font-semibold">
+                          {selectedPlan.features.map((feat: string, idx: number) => (
+                            <div key={idx} className="flex items-center gap-2.5">
+                              <Check className="h-4 w-4 text-emerald-500 shrink-0" /> {feat}
+                            </div>
+                          ))}
+                        </div>
+                      )}
                       <div className="pt-4 border-t border-border space-y-3">
                         <p className="text-xs font-bold text-muted-foreground uppercase">1. Pilih Metode Pembayaran</p>
                         <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
@@ -1288,15 +1552,31 @@ export default function ProfilePage() {
                       </div>
                       <div className="pt-4 border-t border-border flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4">
                         <div>
-                          <span className="text-xs text-muted-foreground line-through">Rp 299.000</span>
-                          <div className="flex items-baseline gap-1.5">
+                          {(selectedPlan.original_price && selectedPlan.original_price > displayTotalPrice) || displayMemberDiscount > 0 ? (
+                            <span className="text-xs text-muted-foreground line-through">
+                              Rp {new Intl.NumberFormat('id-ID').format(displayMemberDiscount > 0 ? displayBasePrice : (selectedPlan.original_price || displayBasePrice))}
+                            </span>
+                          ) : null}
+                          <div className="flex flex-wrap items-baseline gap-1.5">
                             <span className="text-2xl font-black text-foreground">Rp {new Intl.NumberFormat('id-ID').format(displayTotalPrice)}</span>
-                            {displayDiscount > 0 ? (<span className="text-xs font-bold text-emerald-600 bg-emerald-500/10 px-1.5 py-0.5 rounded">Diskon {appliedVoucher.discount_percent > 0 ? `${appliedVoucher.discount_percent}%` : `Rp ${new Intl.NumberFormat('id-ID').format(appliedVoucher.discount_nominal)}`}</span>) : (<span className="text-xs font-bold text-amber-600 bg-amber-500/10 px-1.5 py-0.5 rounded">Diskon 50%</span>)}
+                            {displayMemberDiscount > 0 && (
+                              <span className="text-xs font-bold text-indigo-600 bg-indigo-500/10 px-1.5 py-0.5 rounded">
+                                Diskon Member Rp {new Intl.NumberFormat('id-ID').format(displayMemberDiscount)}
+                              </span>
+                            )}
+                            {displayDiscount > 0 && (
+                              <span className="text-xs font-bold text-emerald-600 bg-emerald-500/10 px-1.5 py-0.5 rounded">
+                                Diskon {appliedVoucher.discount_percent > 0 ? `${appliedVoucher.discount_percent}%` : `Rp ${new Intl.NumberFormat('id-ID').format(appliedVoucher.discount_nominal)}`}
+                              </span>
+                            )}
                           </div>
-                          <p className="text-[10px] text-muted-foreground mt-1">*Termasuk biaya {paymentType === 'bank_transfer' ? 'VA (Rp 4.500)' : `QRIS (Rp ${new Intl.NumberFormat('id-ID').format(Math.floor((displayBasePrice - displayDiscount) * 0.007))})`}{displayDiscount > 0 && ` dan potongan voucher ${appliedVoucher.code} (Rp ${new Intl.NumberFormat('id-ID').format(displayDiscount)})`}.</p>
+                          <p className="text-[10px] text-muted-foreground mt-1">
+                            *Termasuk biaya {displayFee === 0 ? 'Rp 0' : paymentType === 'bank_transfer' ? 'VA (Rp 4.500)' : `QRIS (Rp ${new Intl.NumberFormat('id-ID').format(displayFee)})`}
+                            {displayDiscount > 0 && ` dan potongan voucher ${appliedVoucher.code} (Rp ${new Intl.NumberFormat('id-ID').format(displayDiscount)})`}.
+                          </p>
                         </div>
                         <Button onClick={handleUpgradeNow} disabled={isProcessingCheckout} className="w-full sm:w-auto font-black bg-gradient-to-r from-amber-500 to-amber-600 hover:from-amber-600 hover:to-amber-700 text-slate-950 px-8 h-11 rounded-xl shadow-lg shadow-amber-500/15">
-                          {isProcessingCheckout ? (<><Loader2 className="h-4 w-4 animate-spin mr-2" /> Memproses...</>) : 'Upgrade Sekarang'}
+                          {isProcessingCheckout ? (<><Loader2 className="h-4 w-4 animate-spin mr-2" /> Memproses...</>) : activePlanIds.includes(selectedPlan.id) ? 'Perpanjang Paket' : 'Beli Paket Sekarang'}
                         </Button>
                       </div>
                     </CardContent>
@@ -1475,7 +1755,8 @@ export default function ProfilePage() {
                         <p className="text-xs font-bold text-muted-foreground uppercase tracking-wider">Total Komisi</p>
                         <h3 className="text-3xl font-extrabold text-foreground">
                           Rp {new Intl.NumberFormat('id-ID').format(
-                            referralsList.reduce((acc, cur) => acc + cur.commission_earned, 0)
+                            referralsList.reduce((acc, cur) => acc + (cur.commission_earned || 0), 0) +
+                            affiliateCommissions.reduce((acc, cur) => acc + (cur.amount || 0), 0)
                           )}
                         </h3>
                       </div>

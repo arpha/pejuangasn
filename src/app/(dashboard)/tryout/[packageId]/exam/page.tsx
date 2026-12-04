@@ -15,6 +15,8 @@ import {
 import { toast } from 'sonner';
 
 import { supabase } from '@/lib/supabase';
+import { calculateExamScores } from '@/lib/scoring';
+import type { Package } from '@/types';
 import { useExamStore } from '@/store/useExamStore';
 import { useStudyTracker } from '@/hooks/useStudyTracker';
 import { Button } from '@/components/ui/button';
@@ -50,12 +52,12 @@ export default function CATExamPage() {
   const isSubmittedRef = useRef(false);
   const saveTimeoutRef = useRef<Record<string, NodeJS.Timeout>>({});
 
-  // Fetch package title for tracking log
-  const { data: examPackage } = useQuery({
-    queryKey: ['package-title', packageId],
+  // Fetch package details for tracking log & dynamic scoring rules
+  const { data: examPackage } = useQuery<Package | null>({
+    queryKey: ['package-exam-config', packageId],
     queryFn: async () => {
-      const { data } = await supabase.from('packages').select('title').eq('id', packageId).maybeSingle();
-      return data;
+      const { data } = await supabase.from('packages').select('*').eq('id', packageId).maybeSingle();
+      return (data as Package | null) || null;
     },
     enabled: !!packageId,
   });
@@ -63,39 +65,18 @@ export default function CATExamPage() {
   // Rekam jam belajar tryout (hanya 1 request jika durasi aktif >= 1 menit)
   useStudyTracker({
     activityType: 'TRYOUT',
-    title: examPackage?.title || 'Tryout CAT SKD',
+    title: examPackage?.title || 'Tryout CAT',
     enabled: Boolean(isActive && !isSubmitted),
   });
 
-  // Helper to calculate scores
+  // Helper to calculate scores (supports SKD_BKN and dynamic SKB/PPPK modes)
   const calculateScores = useCallback(() => {
-    let scoreTwk = 0;
-    let scoreTiu = 0;
-    let scoreTkp = 0;
-
-    questions.forEach((q) => {
-      const userAnswer = answers[q.id];
-      if (!userAnswer) return; // Answered nothing (0 pts)
-
-      if (q.category === 'TWK') {
-        if (userAnswer === q.correct_option) scoreTwk += 5;
-      } else if (q.category === 'TIU') {
-        if (userAnswer === q.correct_option) scoreTiu += 5;
-      } else if (q.category === 'TKP') {
-        if (q.scale_points) {
-          scoreTkp += q.scale_points[userAnswer] || 0;
-        }
-      }
+    return calculateExamScores({
+      questions,
+      answers,
+      examPackage,
     });
-
-    const scoreTotal = scoreTwk + scoreTiu + scoreTkp;
-
-    // Passing Grade Criteria:
-    // TWK >= 65, TIU >= 80, TKP >= 166
-    const isPassed = scoreTwk >= 65 && scoreTiu >= 80 && scoreTkp >= 166;
-
-    return { scoreTwk, scoreTiu, scoreTkp, scoreTotal, isPassed };
-  }, [questions, answers]);
+  }, [questions, answers, examPackage]);
 
   // Submit Exam Mutation
   const submitExamMutation = useMutation({
@@ -105,20 +86,36 @@ export default function CATExamPage() {
       const scores = calculateScores();
 
       // Update exam attempt in database
-      const { data, error } = await supabase
+      const updatePayload: Record<string, unknown> = {
+        status: 'COMPLETED',
+        completed_at: new Date().toISOString(),
+        score_twk: scores.scoreTwk,
+        score_tiu: scores.scoreTiu,
+        score_tkp: scores.scoreTkp,
+        score_total: scores.scoreTotal,
+        is_passed: scores.isPassed,
+        section_scores: scores.sectionScores,
+      };
+
+      let { data, error } = await supabase
         .from('exam_attempts')
-        .update({
-          status: 'COMPLETED',
-          completed_at: new Date().toISOString(),
-          score_twk: scores.scoreTwk,
-          score_tiu: scores.scoreTiu,
-          score_tkp: scores.scoreTkp,
-          score_total: scores.scoreTotal,
-          is_passed: scores.isPassed,
-        })
+        .update(updatePayload)
         .eq('id', attemptId)
         .select()
         .single();
+
+      // Graceful fallback if Tahap 2 SQL migration hasn't added section_scores yet
+      if (error && error.message?.toLowerCase().includes('section_scores')) {
+        delete updatePayload.section_scores;
+        const retry = await supabase
+          .from('exam_attempts')
+          .update(updatePayload)
+          .eq('id', attemptId)
+          .select()
+          .single();
+        data = retry.data;
+        error = retry.error;
+      }
 
       if (error) throw error;
       return data;
@@ -229,6 +226,7 @@ export default function CATExamPage() {
             score_tkp: scores.scoreTkp,
             score_total: scores.scoreTotal,
             is_passed: scores.isPassed,
+            section_scores: scores.sectionScores,
           })
           .eq('id', attemptId)
           .then(({ error }) => {
@@ -251,10 +249,11 @@ export default function CATExamPage() {
       const currentQuestion = questions.find((q) => q.id === qId);
       let points = 0;
 
-      if (currentQuestion?.category === 'TKP' && currentQuestion.scale_points) {
+      if (currentQuestion?.scale_points) {
         points = currentQuestion.scale_points[option] || 0;
       } else if (currentQuestion && currentQuestion.correct_option === option) {
-        points = 5;
+        const secCfg = examPackage?.scoring_config?.sections?.find((s) => s.category === currentQuestion.category);
+        points = secCfg?.points_per_correct ?? examPackage?.scoring_config?.points_per_correct ?? 5;
       }
 
       await supabase.from('user_answers').upsert(

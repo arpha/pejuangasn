@@ -1,0 +1,120 @@
+'use client';
+
+import { useCallback, useMemo } from 'react';
+import { useQuery } from '@tanstack/react-query';
+import { supabase } from '@/lib/supabase';
+import { useAuthStore } from '@/store/useAuthStore';
+import { hasProgramAccess, isMembershipCurrentlyActive, type MembershipWithPlanPrograms } from '@/lib/membership';
+import type { Program, ProgramCategory } from '@/types';
+
+const DEFAULT_SKD_PROGRAM: Program = {
+  id: 'd11d2c25-c1b1-44c5-aeb9-72bff9499701',
+  code: 'SKD',
+  name: 'SKD CPNS',
+  group_type: 'SKD',
+  description: 'Seleksi Kompetensi Dasar CPNS meliputi TWK, TIU, dan TKP.',
+  is_active: true,
+  sort_order: 1,
+  created_at: '',
+};
+
+const DEFAULT_SKD_CATEGORIES: ProgramCategory[] = [
+  { id: 'cat-twk', program_id: DEFAULT_SKD_PROGRAM.id, code: 'TWK', name: 'Tes Wawasan Kebangsaan', scoring_type: 'CORRECT_WRONG', default_passing_score: 65, sort_order: 1 },
+  { id: 'cat-tiu', program_id: DEFAULT_SKD_PROGRAM.id, code: 'TIU', name: 'Tes Intelegensia Umum', scoring_type: 'CORRECT_WRONG', default_passing_score: 80, sort_order: 2 },
+  { id: 'cat-tkp', program_id: DEFAULT_SKD_PROGRAM.id, code: 'TKP', name: 'Tes Karakteristik Pribadi', scoring_type: 'SCALE_POINTS', default_passing_score: 166, sort_order: 3 },
+];
+
+export function useProgramAccess() {
+  const { profile } = useAuthStore();
+
+  const { data: programs = [DEFAULT_SKD_PROGRAM], isLoading: isLoadingPrograms } = useQuery<Program[]>({
+    queryKey: ['programs-active'],
+    queryFn: async () => {
+      const { data, error } = await supabase
+        .from('programs')
+        .select('*')
+        .eq('is_active', true)
+        .order('sort_order', { ascending: true });
+      if (error || !data || data.length === 0) return [DEFAULT_SKD_PROGRAM];
+      return data as Program[];
+    },
+    staleTime: 60 * 1000,
+  });
+
+  const { data: categories = DEFAULT_SKD_CATEGORIES, isLoading: isLoadingCategories } = useQuery<ProgramCategory[]>({
+    queryKey: ['program-categories'],
+    queryFn: async () => {
+      const { data, error } = await supabase
+        .from('program_categories')
+        .select('*')
+        .order('sort_order', { ascending: true });
+      if (error || !data || data.length === 0) return DEFAULT_SKD_CATEGORIES;
+      return data as ProgramCategory[];
+    },
+    staleTime: 60 * 1000,
+  });
+
+  const { data: userMemberships = [], isLoading: isLoadingMemberships } = useQuery<MembershipWithPlanPrograms[]>({
+    queryKey: ['user-access-memberships', profile?.id],
+    queryFn: async () => {
+      if (!profile?.id) return [];
+      const { data, error } = await supabase
+        .from('user_memberships')
+        .select('status, expires_at, plan_id, membership_plans(id, scope_type, membership_plan_programs(program_id))')
+        .eq('user_id', profile.id)
+        .eq('status', 'ACTIVE');
+      if (error || !data) return [];
+      return data as unknown as MembershipWithPlanPrograms[];
+    },
+    enabled: !!profile?.id,
+    staleTime: 30 * 1000,
+  });
+
+  const activeMemberships = useMemo(
+    () =>
+      userMemberships.filter((m) =>
+        isMembershipCurrentlyActive({ status: m.status, expires_at: m.expires_at })
+      ),
+    [userMemberships]
+  );
+
+  const programsById = useMemo(() => {
+    const map = new Map<string, Program>();
+    programs.forEach((p) => map.set(p.id, p));
+    return map;
+  }, [programs]);
+
+  const categoriesByProgram = useMemo(() => {
+    const map = new Map<string, ProgramCategory[]>();
+    categories.forEach((c) => {
+      const arr = map.get(c.program_id) || [];
+      arr.push(c);
+      map.set(c.program_id, arr);
+    });
+    return map;
+  }, [categories]);
+
+  const canAccessProgram = useCallback(
+    (programId?: string | null) => {
+      const program = programId ? programsById.get(programId) : undefined;
+      return hasProgramAccess({
+        programId: programId || null,
+        programCode: program?.code || null,
+        programGroupType: program?.group_type || null,
+        activeMemberships,
+        legacySubscriptionStatus: profile?.subscription_status || null,
+      });
+    },
+    [programsById, activeMemberships, profile?.subscription_status]
+  );
+
+  return {
+    programs,
+    programsById,
+    categories,
+    categoriesByProgram,
+    activeMemberships,
+    canAccessProgram,
+    isLoading: isLoadingPrograms || isLoadingCategories || isLoadingMemberships,
+  };
+}

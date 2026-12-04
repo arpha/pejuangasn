@@ -1,16 +1,56 @@
-export type CategoryType = 'TWK' | 'TIU' | 'TKP';
+export type CategoryType = string;
+export const SKD_CATEGORIES = ['TWK', 'TIU', 'TKP'] as const;
 export type RoleType = 'user' | 'admin';
 export type SubscriptionType = 'FREE' | 'PREMIUM';
 export type AttemptStatusType = 'IN_PROGRESS' | 'COMPLETED' | 'KELUAR';
 export type DifficultyType = 'MUDAH' | 'SEDANG' | 'SULIT';
 export type TryoutCategoryType = 'MANDIRI' | 'KELOMPOK';
-export type SubCategoryType = 
-  // TWK
-  | 'Nasionalisme' | 'Integritas' | 'Bela Negara' | 'Pilar Negara' | 'Bahasa Indonesia'
-  // TIU
-  | 'Analogi' | 'Silogisme' | 'Analitis' | 'Berhitung' | 'Deret' | 'Perbandingan' | 'Soal Cerita' | 'Analogi Figural' | 'Ketidaksamaan Figural' | 'Serial Figural'
-  // TKP
-  | 'Pelayanan Publik' | 'Jejaring Kerja' | 'Sosial Budaya' | 'TIK' | 'Profesionalisme' | 'Anti Radikalisme';
+export type ScoringModeType = 'SKD_BKN' | 'TOTAL_SCORE' | 'CUSTOM_SECTIONS';
+export type GroupAccessModeType = 'TICKET_ONLY' | 'INCLUDED_IN_MEMBERSHIP' | 'MEMBER_DISCOUNT';
+export type SubCategoryType = string;
+
+export interface ProgramCategory {
+  id: string;
+  program_id: string;
+  code: string;
+  name: string;
+  scoring_type: 'CORRECT_WRONG' | 'SCALE_POINTS';
+  default_passing_score: number;
+  sort_order: number;
+}
+
+export interface ScoringSectionConfig {
+  category: string;
+  label?: string;
+  passing_score?: number;
+  points_per_correct?: number;
+  max_score?: number;
+}
+
+export interface PackageCategoryCountConfig {
+  category: string;
+  difficulty?: DifficultyType | 'ALL';
+  count: number;
+}
+
+export interface PackageScoringConfig {
+  passing_total?: number;
+  max_total?: number;
+  points_per_correct?: number;
+  sections?: ScoringSectionConfig[];
+  category_counts?: PackageCategoryCountConfig[];
+}
+
+export interface SectionScoreDetail {
+  category: string;
+  label: string;
+  score: number;
+  max_score: number;
+  correct: number;
+  total: number;
+  passing_score: number;
+  passed: boolean;
+}
 
 export interface UserProfile {
   id: string;
@@ -32,6 +72,7 @@ export interface Material {
   slug: string;
   category: CategoryType;
   sub_category?: SubCategoryType | null;
+  program_id?: string | null;
   content: string;
   created_at: string;
 }
@@ -42,6 +83,11 @@ export interface Package {
   description: string | null;
   type: SubscriptionType;
   category?: TryoutCategoryType;
+  program_id?: string | null;
+  scoring_mode?: ScoringModeType;
+  scoring_config?: PackageScoringConfig | null;
+  group_access_mode?: GroupAccessModeType;
+  member_price?: number;
   duration_minutes: number;
   total_questions: number;
   passing_twk: number;
@@ -67,6 +113,7 @@ export interface Question {
   question_text: string;
   category: CategoryType;
   sub_category?: SubCategoryType | null;
+  program_id?: string | null;
   option_a: string;
   option_b: string;
   option_c: string;
@@ -101,6 +148,7 @@ export interface ExamAttempt {
   score_tkp: number;
   score_total: number;
   is_passed: boolean;
+  section_scores?: Record<string, SectionScoreDetail> | null;
   created_at: string;
   packages?: Package; // Joined
 }
@@ -140,10 +188,21 @@ export interface Transaction {
   id: string;
   user_id: string;
   package_id: string | null;
+  plan_id?: string | null;
   title: string;
   amount: number;
   status: 'PENDING' | 'SUCCESS' | 'FAILED';
   payment_method: string;
+  payment_detail?: string | null;
+  bank_name?: string | null;
+  voucher_code?: string | null;
+  discount_detail?: {
+    base_price?: number;
+    member_discount?: number;
+    voucher_discount?: number;
+    final_product_price?: number;
+    transaction_fee?: number;
+  } | null;
   created_at: string;
 }
 
@@ -153,7 +212,77 @@ export interface Voucher {
   discount_percent: number;
   discount_nominal: number;
   valid_until: string | null;
+  max_usages?: number | null;
+  used_count?: number;
+  applicable_plan_ids?: string[] | null;
   is_active: boolean;
+  created_at: string;
+}
+
+export type ProgramGroupType = 'SKD' | 'SKB' | 'PPPK' | 'LAINNYA';
+export type PlanScopeType = 'SELECTED_PROGRAMS' | 'GROUP_ALL_SKB' | 'ALL_PROGRAMS';
+export type CommissionType = 'FIXED' | 'PERCENT';
+
+export interface Program {
+  id: string;
+  code: string;
+  name: string;
+  group_type: ProgramGroupType;
+  description: string | null;
+  is_active: boolean;
+  sort_order: number;
+  created_at: string;
+}
+
+export interface MembershipPlan {
+  id: string;
+  slug: string;
+  name: string;
+  badge_text: string | null;
+  description: string | null;
+  price: number;
+  original_price: number | null;
+  member_price: number | null;
+  duration_days: number | null;
+  scope_type: PlanScopeType;
+  features: string[];
+  commission_type: CommissionType;
+  commission_value: number;
+  is_active: boolean;
+  sort_order: number;
+  created_at: string;
+  programs?: Program[];
+}
+
+export interface PlanUpgradeDiscount {
+  id: string;
+  required_group_type: 'SKD' | 'SKB' | 'PPPK' | 'ANY' | null;
+  required_plan_id: string | null;
+  target_plan_id: string;
+  discount_percent: number;
+  discount_nominal: number;
+  is_active: boolean;
+}
+
+export interface UserMembership {
+  id: string;
+  user_id: string;
+  plan_id: string;
+  transaction_id: string | null;
+  status: 'ACTIVE' | 'EXPIRED' | 'CANCELLED';
+  starts_at: string;
+  expires_at: string | null;
+  created_at: string;
+  membership_plans?: MembershipPlan;
+}
+
+export interface AffiliateCommission {
+  id: string;
+  referrer_id: string;
+  referee_id: string;
+  transaction_id: string;
+  plan_id: string | null;
+  amount: number;
   created_at: string;
 }
 

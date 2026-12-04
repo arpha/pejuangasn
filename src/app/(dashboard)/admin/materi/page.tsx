@@ -19,6 +19,7 @@ import { toast } from 'sonner';
 
 import { supabase } from '@/lib/supabase';
 import { useAuthStore } from '@/store/useAuthStore';
+import { useProgramAccess } from '@/hooks/useProgramAccess';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle, CardFooter } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -29,13 +30,14 @@ interface Material {
   id: string;
   title: string;
   slug: string;
-  category: 'TWK' | 'TIU' | 'TKP';
+  category: string;
   sub_category?: string | null;
+  program_id?: string | null;
   content: string;
   created_at: string;
 }
 
-const subCategories: Record<'TWK' | 'TIU' | 'TKP', string[]> = {
+const subCategories: Record<string, string[]> = {
   TWK: ['Pilar Negara', 'Nasionalisme', 'Integritas', 'Bela Negara', 'Bahasa Indonesia'],
   TIU: ['Analogi', 'Silogisme', 'Analitis', 'Berhitung', 'Deret', 'Perbandingan', 'Soal Cerita', 'Analogi Figural', 'Ketidaksamaan Figural', 'Serial Figural'],
   TKP: ['Pelayanan Publik', 'Jejaring Kerja', 'Sosial Budaya', 'TIK', 'Profesionalisme', 'Anti Radikalisme']
@@ -44,6 +46,7 @@ const subCategories: Record<'TWK' | 'TIU' | 'TKP', string[]> = {
 export default function AdminMaterialsPage() {
   const router = useRouter();
   const { profile, loading } = useAuthStore();
+  const { programs, programsById, categoriesByProgram } = useProgramAccess();
 
   const [isFormOpen, setIsFormOpen] = useState(false);
   const [editingMaterial, setEditingMaterial] = useState<Material | null>(null);
@@ -51,14 +54,22 @@ export default function AdminMaterialsPage() {
 
   const [searchQuery, setSearchQuery] = useState('');
   const [categoryFilter, setCategoryFilter] = useState('ALL');
+  const [programFilter, setProgramFilter] = useState('ALL');
 
   const [formData, setFormData] = useState({
     title: '',
     slug: '',
-    category: 'TWK' as 'TWK' | 'TIU' | 'TKP',
+    program_id: '',
+    category: 'TWK',
     sub_category: 'Pilar Negara',
     content: ''
   });
+
+  useEffect(() => {
+    if (!formData.program_id && programs.length > 0) {
+      setFormData(prev => ({ ...prev, program_id: programs[0].id }));
+    }
+  }, [programs, formData.program_id]);
 
   // Protect route
   useEffect(() => {
@@ -106,11 +117,15 @@ export default function AdminMaterialsPage() {
 
   // Open form for adding new
   const handleAddNew = () => {
+    const defaultProgId = programs[0]?.id || '';
+    const defaultCats = categoriesByProgram.get(defaultProgId) || [];
+    const firstCat = defaultCats[0]?.code || 'TWK';
     setFormData({
       title: '',
       slug: '',
-      category: 'TWK',
-      sub_category: 'Pilar Negara',
+      program_id: defaultProgId,
+      category: firstCat,
+      sub_category: subCategories[firstCat]?.[0] || '',
       content: ''
     });
     setEditingMaterial(null);
@@ -122,8 +137,9 @@ export default function AdminMaterialsPage() {
     setFormData({
       title: mat.title,
       slug: mat.slug,
+      program_id: mat.program_id || programs[0]?.id || '',
       category: mat.category,
-      sub_category: mat.sub_category || subCategories[mat.category][0],
+      sub_category: mat.sub_category || subCategories[mat.category]?.[0] || '',
       content: mat.content
     });
     setEditingMaterial(mat);
@@ -167,8 +183,9 @@ export default function AdminMaterialsPage() {
           .update({
             title: formData.title,
             slug: formData.slug,
+            program_id: formData.program_id || null,
             category: formData.category,
-            sub_category: formData.sub_category,
+            sub_category: formData.sub_category || null,
             content: formData.content
           })
           .eq('id', editingMaterial.id);
@@ -183,8 +200,9 @@ export default function AdminMaterialsPage() {
             {
               title: formData.title,
               slug: formData.slug,
+              program_id: formData.program_id || null,
               category: formData.category,
-              sub_category: formData.sub_category,
+              sub_category: formData.sub_category || null,
               content: formData.content
             }
           ]);
@@ -195,7 +213,7 @@ export default function AdminMaterialsPage() {
 
       setIsFormOpen(false);
       setEditingMaterial(null);
-      setFormData({ title: '', slug: '', category: 'TWK', sub_category: 'Pilar Negara', content: '' });
+      setFormData({ title: '', slug: '', program_id: programs[0]?.id || '', category: 'TWK', sub_category: 'Pilar Negara', content: '' });
       refetch();
     } catch (err) {
       const error = err as Error;
@@ -205,14 +223,25 @@ export default function AdminMaterialsPage() {
     }
   };
 
-  // Filter materials based on search query and category tab
+  // Filter materials based on search query, program, and category tab
   const filteredMaterials = materials?.filter((mat) => {
     const matchesSearch = mat.title.toLowerCase().includes(searchQuery.toLowerCase()) || 
                           mat.slug.toLowerCase().includes(searchQuery.toLowerCase()) ||
                           (mat.sub_category && mat.sub_category.toLowerCase().includes(searchQuery.toLowerCase()));
+    const matchesProgram = programFilter === 'ALL' || (mat.program_id || programs[0]?.id) === programFilter;
     const matchesCategory = categoryFilter === 'ALL' || mat.category === categoryFilter;
-    return matchesSearch && matchesCategory;
+    return matchesSearch && matchesProgram && matchesCategory;
   }) || [];
+
+  const formProgramCategories = categoriesByProgram.get(formData.program_id) || [];
+  const availableFormCategories = formProgramCategories.length > 0
+    ? formProgramCategories.map(c => ({ code: c.code, name: c.name }))
+    : [
+        { code: 'TWK', name: 'TWK (Tes Wawasan Kebangsaan)' },
+        { code: 'TIU', name: 'TIU (Tes Inteligensia Umum)' },
+        { code: 'TKP', name: 'TKP (Tes Karakteristik Pribadi)' }
+      ];
+  const distinctListCategories = Array.from(new Set((materials || []).map(m => m.category).filter(Boolean)));
 
   if (loading || !profile || profile.role !== 'admin') {
     return (
@@ -288,6 +317,31 @@ export default function AdminMaterialsPage() {
                   />
                 </div>
 
+                {/* Program */}
+                <div className="space-y-1.5">
+                  <Label htmlFor="program_id" className="text-sm font-semibold">Program *</Label>
+                  <select
+                    id="program_id"
+                    value={formData.program_id}
+                    onChange={(e) => {
+                      const nextProgId = e.target.value;
+                      const cats = categoriesByProgram.get(nextProgId) || [];
+                      const firstCat = cats[0]?.code || 'TWK';
+                      setFormData(prev => ({
+                        ...prev,
+                        program_id: nextProgId,
+                        category: firstCat,
+                        sub_category: subCategories[firstCat]?.[0] || ''
+                      }));
+                    }}
+                    className="w-full h-10 rounded-lg border border-input bg-card dark:bg-card/50 px-3 text-sm"
+                  >
+                    {programs.map((prog) => (
+                      <option key={prog.id} value={prog.id}>{prog.name}</option>
+                    ))}
+                  </select>
+                </div>
+
                 {/* Category */}
                 <div className="space-y-1.5">
                   <Label htmlFor="category" className="text-sm font-semibold">Kategori *</Label>
@@ -295,36 +349,47 @@ export default function AdminMaterialsPage() {
                     id="category"
                     value={formData.category}
                     onChange={(e) => {
-                      const newCat = e.target.value as 'TWK' | 'TIU' | 'TKP';
+                      const newCat = e.target.value;
                       setFormData(prev => ({ 
                         ...prev, 
                         category: newCat,
-                        sub_category: subCategories[newCat][0]
+                        sub_category: subCategories[newCat]?.[0] || ''
                       }));
                     }}
                     className="w-full h-10 rounded-lg border border-input bg-transparent px-3 text-sm transition-colors outline-none focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50 bg-card dark:bg-card/50"
                   >
-                    <option value="TWK">TWK (Tes Wawasan Kebangsaan)</option>
-                    <option value="TIU">TIU (Tes Inteligensia Umum)</option>
-                    <option value="TKP">TKP (Tes Karakteristik Pribadi)</option>
+                    {availableFormCategories.map((c) => (
+                      <option key={c.code} value={c.code}>{c.code} - {c.name}</option>
+                    ))}
                   </select>
                 </div>
 
                 {/* Sub Category */}
-                <div className="space-y-1.5">
-                  <Label htmlFor="sub_category" className="text-sm font-semibold">Sub-Kategori / Topik *</Label>
-                  <select 
-                    id="sub_category"
-                    value={formData.sub_category}
-                    onChange={(e) => setFormData(prev => ({ ...prev, sub_category: e.target.value }))}
-                    className="w-full h-10 rounded-lg border border-input bg-transparent px-3 text-sm transition-colors outline-none focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50 bg-card dark:bg-card/50"
-                  >
-                    {subCategories[formData.category]?.map((sub) => (
-                      <option key={sub} value={sub}>
-                        {sub}
-                      </option>
-                    ))}
-                  </select>
+                <div className="space-y-1.5 md:col-span-2">
+                  <Label htmlFor="sub_category" className="text-sm font-semibold">Sub-Kategori / Topik</Label>
+                  {subCategories[formData.category] ? (
+                    <select 
+                      id="sub_category"
+                      value={formData.sub_category}
+                      onChange={(e) => setFormData(prev => ({ ...prev, sub_category: e.target.value }))}
+                      className="w-full h-10 rounded-lg border border-input bg-transparent px-3 text-sm transition-colors outline-none focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50 bg-card dark:bg-card/50"
+                    >
+                      {subCategories[formData.category].map((sub) => (
+                        <option key={sub} value={sub}>
+                          {sub}
+                        </option>
+                      ))}
+                    </select>
+                  ) : (
+                    <Input
+                      id="sub_category"
+                      type="text"
+                      value={formData.sub_category}
+                      onChange={(e) => setFormData(prev => ({ ...prev, sub_category: e.target.value }))}
+                      placeholder="Contoh: Anatomi / Kebidanan Dasar"
+                      className="h-10 bg-muted/30 border-border text-foreground"
+                    />
+                  )}
                 </div>
 
                 {/* Slug */}
@@ -407,9 +472,23 @@ export default function AdminMaterialsPage() {
               />
             </div>
 
+            {/* Program Filter */}
+            {programs.length > 1 && (
+              <select
+                value={programFilter}
+                onChange={(e) => setProgramFilter(e.target.value)}
+                className="h-10 rounded-xl border border-border bg-card px-3 text-xs font-bold"
+              >
+                <option value="ALL">Semua Program</option>
+                {programs.map((prog) => (
+                  <option key={prog.id} value={prog.id}>{prog.name}</option>
+                ))}
+              </select>
+            )}
+
             {/* Category Filter Tabs */}
-            <div className="flex items-center gap-1.5 bg-muted p-1 rounded-xl shrink-0 self-stretch sm:self-auto justify-center">
-              {['ALL', 'TWK', 'TIU', 'TKP'].map((cat) => (
+            <div className="flex items-center gap-1.5 bg-muted p-1 rounded-xl shrink-0 self-stretch sm:self-auto justify-center flex-wrap">
+              {['ALL', ...(distinctListCategories.length > 0 ? distinctListCategories : ['TWK', 'TIU', 'TKP'])].map((cat) => (
                 <button
                   key={cat}
                   onClick={() => setCategoryFilter(cat)}
@@ -449,6 +528,11 @@ export default function AdminMaterialsPage() {
                     {/* Left: Info */}
                     <div className="space-y-1 min-w-0">
                       <div className="flex items-center gap-2 flex-wrap">
+                        {mat.program_id && programsById.get(mat.program_id) && (
+                          <span className="inline-flex px-2 py-0.5 rounded text-[10px] font-bold bg-slate-500/10 text-foreground border border-border">
+                            {programsById.get(mat.program_id)?.name}
+                          </span>
+                        )}
                         <span className={`inline-flex px-2 py-0.5 rounded text-[10px] font-extrabold border ${
                           mat.category === 'TWK'
                             ? 'bg-rose-500/15 text-rose-600 dark:text-rose-400 border-rose-500/30'

@@ -23,6 +23,7 @@ import {
 
 import { supabase } from '@/lib/supabase';
 import { useAuthStore } from '@/store/useAuthStore';
+import { useProgramAccess } from '@/hooks/useProgramAccess';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
@@ -53,14 +54,16 @@ const fallbackMaterials: Material[] = [
 
 export default function MaterialsPage() {
   const [activeTab, setActiveTab] = useState<string>('ALL');
+  const [selectedProgramId, setSelectedProgramId] = useState<string>('ALL');
   const [searchQuery, setSearchQuery] = useState<string>('');
   const searchParams = useSearchParams();
   const { profile } = useAuthStore();
-  const isPremium = profile?.subscription_status === 'PREMIUM';
+  const { programs, categoriesByProgram, canAccessProgram } = useProgramAccess();
+  const isPremium = canAccessProgram(selectedProgramId === 'ALL' ? programs[0]?.id : selectedProgramId);
 
   useEffect(() => {
     const categoryParam = searchParams.get('category');
-    if (categoryParam && ['TWK', 'TIU', 'TKP'].includes(categoryParam)) {
+    if (categoryParam) {
       setActiveTab(categoryParam);
     }
   }, [searchParams]);
@@ -101,9 +104,22 @@ export default function MaterialsPage() {
   });
 
   const materials = dbMaterials.length > 0 ? dbMaterials : fallbackMaterials;
+  const programMaterials =
+    selectedProgramId === 'ALL'
+      ? materials
+      : materials.filter((m) => (m.program_id || programs[0]?.id) === selectedProgramId);
+
+  const dynamicCategoryCodes = (() => {
+    if (selectedProgramId !== 'ALL') {
+      const configured = categoriesByProgram.get(selectedProgramId)?.map((c) => c.code) || [];
+      if (configured.length > 0) return configured;
+    }
+    const fromMaterials = Array.from(new Set(programMaterials.map((m) => m.category).filter(Boolean)));
+    return fromMaterials.length > 0 ? fromMaterials : ['TWK', 'TIU', 'TKP'];
+  })();
 
   // Filter based on Tab and Search query
-  const filteredMaterials = materials.filter(m => {
+  const filteredMaterials = programMaterials.filter(m => {
     const matchesTab = activeTab === 'ALL' || m.category === activeTab;
     const matchesSearch = m.title.toLowerCase().includes(searchQuery.toLowerCase()) || 
                           m.category.toLowerCase().includes(searchQuery.toLowerCase()) ||
@@ -112,9 +128,9 @@ export default function MaterialsPage() {
   });
 
   // Calculate statistics
-  const twkCount = materials.filter(m => m.category === 'TWK').length;
-  const tiuCount = materials.filter(m => m.category === 'TIU').length;
-  const tkpCount = materials.filter(m => m.category === 'TKP').length;
+  const twkCount = programMaterials.filter(m => m.category === 'TWK').length;
+  const tiuCount = programMaterials.filter(m => m.category === 'TIU').length;
+  const tkpCount = programMaterials.filter(m => m.category === 'TKP').length;
 
   const completedCount = progressList.filter(p => p.is_completed).length;
   const totalProgressPercent = materials.length > 0 ? Math.round((completedCount / materials.length) * 100) : 0;
@@ -148,29 +164,73 @@ export default function MaterialsPage() {
       <div className="flex flex-col md:flex-row md:items-center justify-between gap-6 pb-2">
         <div className="space-y-1">
           <h1 className="text-3xl font-extrabold tracking-tight bg-gradient-to-r from-indigo-500 to-indigo-300 dark:from-white dark:to-indigo-200 bg-clip-text text-transparent">
-            Materi Pembelajaran SKD
+            Materi Pembelajaran
           </h1>
           <p className="text-muted-foreground text-sm max-w-xl">
-            Modul pembelajaran resmi terstruktur untuk memperdalam pemahaman materi TWK, TIU, dan TKP sesuai standar kisi-kisi BKN.
+            Modul pembelajaran resmi terstruktur untuk memperdalam pemahaman materi sesuai kisi-kisi seleksi ASN.
           </p>
         </div>
 
         {/* Small stats badges */}
-        <div className="flex gap-3 text-xs font-bold">
-          <div className="px-3.5 py-2 border border-border bg-card rounded-xl flex items-center gap-1.5 shadow-sm">
-            <Flag className="h-3.5 w-3.5 text-rose-500" />
-            <span>{twkCount} TWK</span>
-          </div>
-          <div className="px-3.5 py-2 border border-border bg-card rounded-xl flex items-center gap-1.5 shadow-sm">
-            <Brain className="h-3.5 w-3.5 text-indigo-500" />
-            <span>{tiuCount} TIU</span>
-          </div>
-          <div className="px-3.5 py-2 border border-border bg-card rounded-xl flex items-center gap-1.5 shadow-sm">
-            <HeartHandshake className="h-3.5 w-3.5 text-emerald-500" />
-            <span>{tkpCount} TKP</span>
-          </div>
+        <div className="flex gap-3 text-xs font-bold flex-wrap">
+          {twkCount > 0 && (
+            <div className="px-3.5 py-2 border border-border bg-card rounded-xl flex items-center gap-1.5 shadow-sm">
+              <Flag className="h-3.5 w-3.5 text-rose-500" />
+              <span>{twkCount} TWK</span>
+            </div>
+          )}
+          {tiuCount > 0 && (
+            <div className="px-3.5 py-2 border border-border bg-card rounded-xl flex items-center gap-1.5 shadow-sm">
+              <Brain className="h-3.5 w-3.5 text-indigo-500" />
+              <span>{tiuCount} TIU</span>
+            </div>
+          )}
+          {tkpCount > 0 && (
+            <div className="px-3.5 py-2 border border-border bg-card rounded-xl flex items-center gap-1.5 shadow-sm">
+              <HeartHandshake className="h-3.5 w-3.5 text-emerald-500" />
+              <span>{tkpCount} TKP</span>
+            </div>
+          )}
+          {twkCount === 0 && tiuCount === 0 && tkpCount === 0 && (
+            <div className="px-3.5 py-2 border border-border bg-card rounded-xl flex items-center gap-1.5 shadow-sm">
+              <BookOpen className="h-3.5 w-3.5 text-indigo-500" />
+              <span>{programMaterials.length} Modul</span>
+            </div>
+          )}
         </div>
       </div>
+
+      {programs.length > 1 && (
+        <div className="flex flex-wrap gap-2">
+          <Button
+            type="button"
+            size="sm"
+            variant={selectedProgramId === 'ALL' ? 'default' : 'outline'}
+            onClick={() => {
+              setSelectedProgramId('ALL');
+              setActiveTab('ALL');
+            }}
+            className="rounded-xl font-bold"
+          >
+            Semua Program
+          </Button>
+          {programs.map((prog) => (
+            <Button
+              key={prog.id}
+              type="button"
+              size="sm"
+              variant={selectedProgramId === prog.id ? 'default' : 'outline'}
+              onClick={() => {
+                setSelectedProgramId(prog.id);
+                setActiveTab('ALL');
+              }}
+              className="rounded-xl font-bold"
+            >
+              {prog.name}
+            </Button>
+          ))}
+        </div>
+      )}
 
       {/* Reading Progress Tracker Board */}
       {profile?.id && materials.length > 0 && (
@@ -223,11 +283,13 @@ export default function MaterialsPage() {
       <Tabs value={activeTab} onValueChange={setActiveTab} className="w-full space-y-6">
         {/* Tabs and Search Bar Container */}
         <div className="flex flex-col sm:flex-row gap-4 justify-between items-start sm:items-center">
-          <TabsList className="bg-transparent border-0 p-0 w-full sm:w-auto grid grid-cols-4 sm:flex gap-3 h-14">
+          <TabsList className="bg-transparent border-0 p-0 w-full sm:w-auto flex flex-wrap gap-3 h-auto">
             <TabsTrigger value="ALL" className="border border-border bg-card rounded-xl font-bold px-6 py-2.5 text-sm sm:text-base transition-all data-active:bg-indigo-600 data-active:text-white data-active:border-indigo-600 dark:data-active:bg-indigo-600 dark:data-active:text-white dark:data-active:border-indigo-600 shadow-sm">Semua</TabsTrigger>
-            <TabsTrigger value="TWK" className="border border-border bg-card rounded-xl font-bold px-6 py-2.5 text-sm sm:text-base transition-all data-active:bg-rose-600 data-active:text-white data-active:border-rose-600 dark:data-active:bg-rose-600 dark:data-active:text-white dark:data-active:border-rose-600 shadow-sm">TWK</TabsTrigger>
-            <TabsTrigger value="TIU" className="border border-border bg-card rounded-xl font-bold px-6 py-2.5 text-sm sm:text-base transition-all data-active:bg-indigo-600 data-active:text-white data-active:border-indigo-600 dark:data-active:bg-indigo-600 dark:data-active:text-white dark:data-active:border-indigo-600 shadow-sm">TIU</TabsTrigger>
-            <TabsTrigger value="TKP" className="border border-border bg-card rounded-xl font-bold px-6 py-2.5 text-sm sm:text-base transition-all data-active:bg-emerald-600 data-active:text-white data-active:border-emerald-600 dark:data-active:bg-emerald-600 dark:data-active:text-white dark:data-active:border-emerald-600 shadow-sm">TKP</TabsTrigger>
+            {dynamicCategoryCodes.map((catCode) => (
+              <TabsTrigger key={catCode} value={catCode} className="border border-border bg-card rounded-xl font-bold px-6 py-2.5 text-sm sm:text-base transition-all data-active:bg-indigo-600 data-active:text-white data-active:border-indigo-600 dark:data-active:bg-indigo-600 dark:data-active:text-white dark:data-active:border-indigo-600 shadow-sm">
+                {catCode}
+              </TabsTrigger>
+            ))}
           </TabsList>
 
           {/* Search Input */}
@@ -258,8 +320,9 @@ export default function MaterialsPage() {
             <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
               {filteredMaterials.map((material) => {
                 const cat = material.category as 'TWK' | 'TIU' | 'TKP';
-                const styles = categoryStyles[cat] || categoryStyles.TWK;
+                const styles = categoryStyles[cat] || categoryStyles.TIU;
                 const Icon = styles.icon;
+                const hasModuleAccess = canAccessProgram(material.program_id);
 
                 // Find user progress for this material
                 const progress = progressList.find(p => p.material_id === material.id);
@@ -274,7 +337,7 @@ export default function MaterialsPage() {
                   >
                     {/* Completion/Progress Status Badge at top right */}
                     <div className="absolute top-4 right-4 flex items-center gap-1.5">
-                      {!isPremium ? (
+                      {!hasModuleAccess ? (
                         <span className="inline-flex items-center gap-1 bg-amber-500/10 border border-amber-500/25 text-amber-600 dark:text-amber-400 text-[10px] font-black uppercase px-2.5 py-0.5 rounded-full shadow-sm">
                           <Lock className="h-3 w-3" /> Kuis & Progres Premium
                         </span>

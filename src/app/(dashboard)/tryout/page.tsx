@@ -1,5 +1,6 @@
 'use client';
 
+import { useState } from 'react';
 import { useQuery, useMutation } from '@tanstack/react-query';
 import { useRouter } from 'next/navigation';
 import Link from 'next/link';
@@ -7,6 +8,7 @@ import { Award, Lock, Crown, Loader2, Play, Calendar, DollarSign, CheckCircle2, 
 import { toast } from 'sonner';
 import { supabase } from '@/lib/supabase';
 import { useAuthStore } from '@/store/useAuthStore';
+import { useProgramAccess } from '@/hooks/useProgramAccess';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardDescription, CardFooter, CardHeader, CardTitle } from '@/components/ui/card';
 import { Tabs, TabsList, TabsTrigger, TabsContent } from '@/components/ui/tabs';
@@ -45,6 +47,8 @@ const fallbackPackages: Package[] = [
 export default function TryoutsPage() {
   const router = useRouter();
   const { profile } = useAuthStore();
+  const { programs, programsById, canAccessProgram } = useProgramAccess();
+  const [selectedProgramId, setSelectedProgramId] = useState<string>('ALL');
 
   const { data: dbPackages = [], isLoading } = useQuery<Package[]>({
     queryKey: ['packages'],
@@ -94,7 +98,9 @@ export default function TryoutsPage() {
       if (!profile?.id) throw new Error('Anda harus login terlebih dahulu.');
 
       const confirmJoin = window.confirm(
-        `Apakah Anda yakin ingin mendaftar secara gratis untuk "${pkg.title}"?`
+        pkg.group_access_mode === 'INCLUDED_IN_MEMBERSHIP' && canAccessProgram(pkg.program_id)
+          ? `Aktifkan tiket gratis (termasuk dalam paket keanggotaan Anda) untuk "${pkg.title}"?`
+          : `Apakah Anda yakin ingin mendaftar secara gratis untuk "${pkg.title}"?`
       );
       if (!confirmJoin) return;
 
@@ -123,44 +129,59 @@ export default function TryoutsPage() {
       return;
     }
 
-    if (pkg.price && pkg.price > 0) {
+    const includedInMembership =
+      pkg.group_access_mode === 'INCLUDED_IN_MEMBERSHIP' && canAccessProgram(pkg.program_id);
+    const effectivePrice = includedInMembership
+      ? 0
+      : pkg.group_access_mode === 'MEMBER_DISCOUNT' &&
+          canAccessProgram(pkg.program_id) &&
+          typeof pkg.member_price === 'number' &&
+          pkg.member_price > 0
+        ? pkg.member_price
+        : pkg.price || 0;
+
+    if (effectivePrice > 0) {
       const confirmJoin = window.confirm(
-        `Apakah Anda yakin ingin membeli tiket pendaftaran untuk "${pkg.title}" seharga ${new Intl.NumberFormat('id-ID', { style: 'currency', currency: 'IDR', minimumFractionDigits: 0 }).format(pkg.price)}?`
+        `Apakah Anda yakin ingin membeli tiket pendaftaran untuk "${pkg.title}" seharga ${new Intl.NumberFormat('id-ID', { style: 'currency', currency: 'IDR', minimumFractionDigits: 0 }).format(effectivePrice)}?`
       );
       if (confirmJoin) {
-        // Redirect to profile with checkout package query param
         router.push(`/profil?tab=paket&checkoutPackageId=${pkg.id}`);
       }
     } else {
-      // For free packages, trigger the free enroll mutation
       enrollMutation.mutate(pkg);
     }
   };
 
   const packages = dbPackages.length > 0 ? dbPackages : fallbackPackages;
+  const programFilteredPackages =
+    selectedProgramId === 'ALL'
+      ? packages
+      : packages.filter((p) => (p.program_id || programs[0]?.id) === selectedProgramId);
 
-  const mandiriPackages = packages.filter(p => !p.category || p.category === 'MANDIRI');
-  const kelompokPackages = packages.filter(p => p.category === 'KELOMPOK');
+  const mandiriPackages = programFilteredPackages.filter((p) => !p.category || p.category === 'MANDIRI');
+  const kelompokPackages = programFilteredPackages.filter((p) => p.category === 'KELOMPOK');
 
   const handleStartExam = (pack: Package) => {
+    const hasAccess = canAccessProgram(pack.program_id);
     // If premium check (only for non-KELOMPOK)
     if (pack.category !== 'KELOMPOK') {
-      if (pack.type === 'PREMIUM' && profile?.subscription_status !== 'PREMIUM') {
-        toast.error('Ujian ini hanya untuk member Premium. Silakan aktifkan status Premium di halaman Dashboard.');
+      if (pack.type === 'PREMIUM' && !hasAccess) {
+        toast.error('Ujian ini hanya untuk member paket terkait. Silakan aktifkan paket di halaman Profil.');
         return;
       }
-      // Limit FREE tryouts to once for FREE users
-      if (pack.type === 'FREE' && profile?.subscription_status !== 'PREMIUM') {
+      // Limit FREE tryouts to once for non-member users
+      if (pack.type === 'FREE' && !hasAccess) {
         const hasAttempt = userAttempts.some((a: any) => a.exam_id === pack.id);
         if (hasAttempt) {
-          toast.error('Batas pengerjaan gratis telah habis. Silakan upgrade ke Premium untuk mengerjakan tryout ini kembali.');
+          toast.error('Batas pengerjaan gratis telah habis. Silakan upgrade paket untuk mengerjakan tryout ini kembali.');
           return;
         }
       }
     } else {
-      // For KELOMPOK: check enrollment
+      // For KELOMPOK: check enrollment or INCLUDED_IN_MEMBERSHIP
       const isEnrolled = enrollments.includes(pack.id);
-      if (!isEnrolled) {
+      const isIncludedMember = pack.group_access_mode === 'INCLUDED_IN_MEMBERSHIP' && hasAccess;
+      if (!isEnrolled && !isIncludedMember) {
         toast.error('Anda harus mendaftar/membeli tiket terlebih dahulu untuk mengikuti tryout kelompok ini.');
         return;
       }
@@ -185,9 +206,11 @@ export default function TryoutsPage() {
 
   const renderPackageCard = (pack: Package) => {
     const isKelompok = pack.category === 'KELOMPOK';
-    const isEnrolled = enrollments.includes(pack.id);
-    const hasAlreadyAttemptedFree = !isKelompok && pack.type === 'FREE' && profile?.subscription_status !== 'PREMIUM' && userAttempts.some((a: any) => a.exam_id === pack.id);
-    const isLocked = (!isKelompok && pack.type === 'PREMIUM' && profile?.subscription_status !== 'PREMIUM') || hasAlreadyAttemptedFree;
+    const hasAccess = canAccessProgram(pack.program_id);
+    const isEnrolled = enrollments.includes(pack.id) || (isKelompok && pack.group_access_mode === 'INCLUDED_IN_MEMBERSHIP' && hasAccess);
+    const hasAlreadyAttemptedFree = !isKelompok && pack.type === 'FREE' && !hasAccess && userAttempts.some((a: any) => a.exam_id === pack.id);
+    const isLocked = (!isKelompok && pack.type === 'PREMIUM' && !hasAccess) || hasAlreadyAttemptedFree;
+    const programInfo = pack.program_id ? programsById.get(pack.program_id) : undefined;
 
     const existingAttempt = userAttempts.find((a: any) => a.exam_id === pack.id);
     const isFinished = existingAttempt && existingAttempt.status !== 'IN_PROGRESS';
@@ -257,6 +280,13 @@ export default function TryoutsPage() {
               : 'bg-gradient-to-br from-indigo-500/15 to-purple-500/10 text-indigo-600 dark:text-indigo-400 border-indigo-500/20'
           }`}>
             <Award className="h-6 w-6" />
+          </div>
+          <div className="flex items-center gap-2 flex-wrap pr-20">
+            {programInfo && programs.length > 1 && (
+              <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-indigo-500/10 text-indigo-600 dark:text-indigo-400 border border-indigo-500/20">
+                {programInfo.name}
+              </span>
+            )}
           </div>
           <CardTitle className="text-xl font-extrabold text-foreground pr-20 leading-snug">{pack.title}</CardTitle>
           <CardDescription className="line-clamp-3 pt-2 text-xs leading-relaxed font-medium">{pack.description}</CardDescription>
@@ -407,9 +437,35 @@ export default function TryoutsPage() {
   return (
     <div className="space-y-8">
       <div>
-        <h1 className="text-3xl font-extrabold text-foreground tracking-tight">Paket Tryout CAT SKD</h1>
+        <h1 className="text-3xl font-extrabold text-foreground tracking-tight">Paket Tryout CAT</h1>
         <p className="text-muted-foreground">Pilih simulasi paket tryout untuk melatih kesiapan mental dan ketepatan menjawab Anda.</p>
       </div>
+
+      {programs.length > 1 && (
+        <div className="flex flex-wrap gap-2">
+          <Button
+            type="button"
+            size="sm"
+            variant={selectedProgramId === 'ALL' ? 'default' : 'outline'}
+            onClick={() => setSelectedProgramId('ALL')}
+            className="rounded-xl font-bold"
+          >
+            Semua Program
+          </Button>
+          {programs.map((prog) => (
+            <Button
+              key={prog.id}
+              type="button"
+              size="sm"
+              variant={selectedProgramId === prog.id ? 'default' : 'outline'}
+              onClick={() => setSelectedProgramId(prog.id)}
+              className="rounded-xl font-bold"
+            >
+              {prog.name}
+            </Button>
+          ))}
+        </div>
+      )}
 
       {isLoading ? (
         <div className="flex items-center justify-center py-12">

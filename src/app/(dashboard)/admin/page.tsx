@@ -13,7 +13,8 @@ import {
   Loader2, 
   Plus,
   FileText,
-  Ticket
+  Ticket,
+  Crown
 } from 'lucide-react';
 import { toast } from 'sonner';
 
@@ -213,7 +214,19 @@ export default function AdminDashboardPage() {
       </div>
 
       {/* Menu Grid (Small square boxes with icon & title) */}
-      <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-5 gap-4">
+      <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-6 gap-4">
+        {/* Card 0: Kelola Program & Paket */}
+        <Link href="/admin/paket">
+          <Card className="bg-card border-border hover:border-amber-500/50 hover:shadow-md transition-all flex flex-col items-center justify-center p-6 h-36 cursor-pointer text-center group">
+            <div className="bg-amber-500/10 dark:bg-amber-500/20 text-amber-600 dark:text-amber-400 p-2.5 rounded-xl mb-2 group-hover:scale-110 transition-transform duration-200 shrink-0">
+              <Crown className="h-6 w-6" />
+            </div>
+            <CardTitle className="text-sm font-bold text-foreground group-hover:text-amber-600 dark:group-hover:text-amber-400 transition-colors">
+              Program & Paket
+            </CardTitle>
+          </Card>
+        </Link>
+
         {/* Card 1: Kelola Materi */}
         <Link href="/admin/materi">
           <Card className="bg-card border-border hover:border-indigo-500/50 hover:shadow-md transition-all flex flex-col items-center justify-center p-6 h-36 cursor-pointer text-center group">
