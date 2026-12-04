@@ -14,7 +14,8 @@ import {
   Plus,
   FileText,
   Ticket,
-  Crown
+  Crown,
+  Banknote
 } from 'lucide-react';
 import { toast } from 'sonner';
 
@@ -214,7 +215,7 @@ export default function AdminDashboardPage() {
       </div>
 
       {/* Menu Grid (Small square boxes with icon & title) */}
-      <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-6 gap-4">
+      <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-4 xl:grid-cols-7 gap-4">
         {/* Card 0: Kelola Program & Paket */}
         <Link href="/admin/paket">
           <Card className="bg-card border-border hover:border-amber-500/50 hover:shadow-md transition-all flex flex-col items-center justify-center p-6 h-36 cursor-pointer text-center group">
@@ -283,6 +284,18 @@ export default function AdminDashboardPage() {
             </div>
             <CardTitle className="text-sm font-bold text-foreground group-hover:text-indigo-600 dark:group-hover:text-indigo-400 transition-colors">
               Kelola Blog
+            </CardTitle>
+          </Card>
+        </Link>
+
+        {/* Card 6: Penarikan Komisi Afiliasi */}
+        <Link href="/admin/penarikan">
+          <Card className="bg-card border-border hover:border-emerald-500/50 hover:shadow-md transition-all flex flex-col items-center justify-center p-6 h-36 cursor-pointer text-center group">
+            <div className="bg-emerald-500/10 dark:bg-emerald-500/20 text-emerald-600 dark:text-emerald-400 p-2.5 rounded-xl mb-2 group-hover:scale-110 transition-transform duration-200 shrink-0">
+              <Banknote className="h-6 w-6" />
+            </div>
+            <CardTitle className="text-sm font-bold text-foreground group-hover:text-emerald-600 dark:group-hover:text-emerald-400 transition-colors">
+              Penarikan Komisi
             </CardTitle>
           </Card>
         </Link>

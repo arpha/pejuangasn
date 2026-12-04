@@ -23,7 +23,9 @@ import {
   AlertCircle,
   ArrowLeft,
   Star,
-  History
+  History,
+  Wallet,
+  Banknote
 } from 'lucide-react';
 import { toast } from 'sonner';
 
@@ -34,7 +36,22 @@ import {
   extractActiveGroupTypes,
   isMembershipCurrentlyActive,
 } from '@/lib/membership';
-import type { MembershipPlan, PlanUpgradeDiscount, UserMembership } from '@/types';
+import {
+  BANK_OPTIONS,
+  EWALLET_OPTIONS,
+  MIN_WITHDRAWAL_AMOUNT,
+  WITHDRAWAL_ADMIN_FEE,
+  calculateWithdrawalBreakdown,
+  getPayoutMethodLabel,
+  getWithdrawalStatusMeta,
+} from '@/lib/affiliate-withdrawal';
+import type {
+  AffiliateWithdrawal,
+  MembershipPlan,
+  PayoutMethod,
+  PlanUpgradeDiscount,
+  UserMembership,
+} from '@/types';
 import { useAuthStore } from '@/store/useAuthStore';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle, CardFooter } from '@/components/ui/card';
@@ -52,6 +69,13 @@ export default function ProfilePage() {
   const { profile, setProfile } = useAuthStore();
   const [activeTab, setActiveTab] = useState('akun');
   const [copiedCode, setCopiedCode] = useState(false);
+  const [isWithdrawFormOpen, setIsWithdrawFormOpen] = useState(false);
+  const [withdrawAmount, setWithdrawAmount] = useState<string>('50000');
+  const [payoutMethod, setPayoutMethod] = useState<PayoutMethod>('BANK_TRANSFER');
+  const [bankOrProvider, setBankOrProvider] = useState<string>(BANK_OPTIONS[0]);
+  const [accountNumber, setAccountNumber] = useState<string>('');
+  const [accountHolderName, setAccountHolderName] = useState<string>('');
+  const [isSubmittingWithdrawal, setIsSubmittingWithdrawal] = useState(false);
 
   // Fetch details of checkoutPackage if checkoutPackageId is in search query params
   const { data: checkoutPackage } = useQuery<any>({
@@ -772,6 +796,103 @@ export default function ProfilePage() {
         createdAt: ref.updated_at || ref.created_at,
       })),
   ].sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime());
+
+  // Fetch user's affiliate withdrawal history
+  const {
+    data: affiliateWithdrawals = [],
+    isLoading: isLoadingWithdrawals,
+    refetch: refetchWithdrawals,
+  } = useQuery<AffiliateWithdrawal[]>({
+    queryKey: ['my-affiliate-withdrawals', profile?.id],
+    queryFn: async () => {
+      if (!profile?.id) return [];
+      const { data, error } = await supabase
+        .from('affiliate_withdrawals')
+        .select('*')
+        .eq('user_id', profile.id)
+        .order('created_at', { ascending: false });
+      if (error) return [];
+      return (data || []) as AffiliateWithdrawal[];
+    },
+    enabled: !!profile?.id && activeTab === 'afiliasi' && !!affiliateAccount,
+  });
+
+  const withdrawalBreakdown = calculateWithdrawalBreakdown(Number(withdrawAmount || 0));
+
+  const handleOpenWithdrawForm = () => {
+    const currentBalance = affiliateAccount?.balance || 0;
+    if (currentBalance < MIN_WITHDRAWAL_AMOUNT) {
+      toast.error(`Minimal penarikan adalah Rp ${new Intl.NumberFormat('id-ID').format(MIN_WITHDRAWAL_AMOUNT)}`);
+      return;
+    }
+    setWithdrawAmount(String(currentBalance));
+    if (!accountHolderName && profile?.full_name) {
+      setAccountHolderName(profile.full_name);
+    }
+    setIsWithdrawFormOpen((prev) => !prev);
+  };
+
+  const handlePayoutMethodChange = (method: PayoutMethod) => {
+    setPayoutMethod(method);
+    setBankOrProvider(method === 'EWALLET' ? EWALLET_OPTIONS[0] : BANK_OPTIONS[0]);
+  };
+
+  const handleSubmitWithdrawal = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!affiliateAccount) return;
+
+    const currentBalance = affiliateAccount.balance || 0;
+    if (!withdrawalBreakdown.isValidAmount) {
+      toast.error(`Minimal penarikan adalah Rp ${new Intl.NumberFormat('id-ID').format(MIN_WITHDRAWAL_AMOUNT)}`);
+      return;
+    }
+    if (withdrawalBreakdown.grossAmount > currentBalance) {
+      toast.error('Nominal penarikan melebihi saldo Anda saat ini.');
+      return;
+    }
+    if (!bankOrProvider.trim() || !accountNumber.trim() || !accountHolderName.trim()) {
+      toast.error('Lengkapi nama bank/e-wallet, nomor rekening/HP, dan nama pemilik rekening.');
+      return;
+    }
+
+    setIsSubmittingWithdrawal(true);
+    try {
+      const { data: { session } } = await supabase.auth.getSession();
+      if (!session) {
+        toast.error('Sesi login tidak ditemukan. Silakan login ulang.');
+        return;
+      }
+
+      const response = await fetch('/api/affiliate/withdraw', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${session.access_token}`,
+        },
+        body: JSON.stringify({
+          amount: withdrawalBreakdown.grossAmount,
+          payoutMethod,
+          bankOrProvider: bankOrProvider.trim(),
+          accountNumber: accountNumber.trim(),
+          accountHolderName: accountHolderName.trim(),
+        }),
+      });
+
+      const result = await response.json();
+      if (!response.ok) {
+        throw new Error(result.error || 'Gagal mengajukan penarikan komisi');
+      }
+
+      toast.success('Pengajuan penarikan berhasil dikirim! Admin akan memproses transfer secara manual.');
+      setIsWithdrawFormOpen(false);
+      setAccountNumber('');
+      await Promise.all([refetchAff(), refetchWithdrawals()]);
+    } catch (err: unknown) {
+      toast.error(err instanceof Error ? err.message : 'Gagal mengajukan penarikan');
+    } finally {
+      setIsSubmittingWithdrawal(false);
+    }
+  };
 
   const handleGenerateReferralCode = async () => {
     if (!profile) return;
@@ -1855,6 +1976,213 @@ export default function ProfilePage() {
                   </Card>
                 </div>
 
+                {/* Penarikan Komisi Card */}
+                <Card className="bg-card border-border shadow-sm rounded-2xl overflow-hidden mt-6">
+                  <CardHeader className="p-6 sm:p-8 pb-4">
+                    <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+                      <div>
+                        <CardTitle className="text-xl font-extrabold text-foreground flex items-center gap-2">
+                          <Wallet className="h-5 w-5 text-amber-500" />
+                          Penarikan Komisi
+                        </CardTitle>
+                        <CardDescription className="text-sm mt-1">
+                          Minimal penarikan Rp {new Intl.NumberFormat('id-ID').format(MIN_WITHDRAWAL_AMOUNT)} dengan biaya admin Rp {new Intl.NumberFormat('id-ID').format(WITHDRAWAL_ADMIN_FEE)} per pencairan. Pembayaran diproses manual oleh admin.
+                        </CardDescription>
+                      </div>
+                      <Button
+                        type="button"
+                        onClick={handleOpenWithdrawForm}
+                        disabled={(affiliateAccount.balance || 0) < MIN_WITHDRAWAL_AMOUNT}
+                        className="bg-amber-500 hover:bg-amber-600 text-slate-950 font-extrabold h-11 px-6 rounded-xl shrink-0 disabled:opacity-50"
+                      >
+                        <Banknote className="h-4 w-4 mr-2" />
+                        {isWithdrawFormOpen ? 'Tutup Form' : 'Tarik Komisi'}
+                      </Button>
+                    </div>
+                  </CardHeader>
+                  <CardContent className="px-6 sm:px-8 pb-6 pt-0 space-y-4">
+                    {(affiliateAccount.balance || 0) < MIN_WITHDRAWAL_AMOUNT && (
+                      <div className="p-3.5 rounded-xl bg-muted/30 border border-border text-xs text-muted-foreground flex items-center gap-2">
+                        <AlertCircle className="h-4 w-4 text-amber-500 shrink-0" />
+                        <span>
+                          Saldo Anda saat ini <strong>Rp {new Intl.NumberFormat('id-ID').format(affiliateAccount.balance || 0)}</strong>. Anda membutuhkan{' '}
+                          <strong>Rp {new Intl.NumberFormat('id-ID').format(MIN_WITHDRAWAL_AMOUNT - (affiliateAccount.balance || 0))}</strong> lagi untuk mencapai batas minimal penarikan Rp {new Intl.NumberFormat('id-ID').format(MIN_WITHDRAWAL_AMOUNT)}.
+                        </span>
+                      </div>
+                    )}
+
+                    {isWithdrawFormOpen && (
+                      <form onSubmit={handleSubmitWithdrawal} className="p-5 rounded-2xl border border-amber-500/25 bg-amber-500/[0.03] space-y-4">
+                        <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                          <div className="space-y-2">
+                            <Label className="text-xs font-bold uppercase tracking-wider text-muted-foreground">
+                              Nominal Penarikan (Rp)
+                            </Label>
+                            <Input
+                              type="number"
+                              min={MIN_WITHDRAWAL_AMOUNT}
+                              max={affiliateAccount.balance || 0}
+                              step={1000}
+                              value={withdrawAmount}
+                              onChange={(e) => setWithdrawAmount(e.target.value)}
+                              className="h-11 rounded-xl font-bold"
+                              required
+                            />
+                            <div className="flex flex-wrap gap-2">
+                              <Button
+                                type="button"
+                                size="sm"
+                                variant="outline"
+                                onClick={() => setWithdrawAmount(String(MIN_WITHDRAWAL_AMOUNT))}
+                                className="text-xs h-7"
+                              >
+                                Minimal Rp 50.000
+                              </Button>
+                              <Button
+                                type="button"
+                                size="sm"
+                                variant="outline"
+                                onClick={() => setWithdrawAmount(String(affiliateAccount.balance || 0))}
+                                className="text-xs h-7"
+                              >
+                                Tarik Semua (Rp {new Intl.NumberFormat('id-ID').format(affiliateAccount.balance || 0)})
+                              </Button>
+                            </div>
+                          </div>
+
+                          <div className="p-4 rounded-xl bg-card border border-border space-y-2 text-sm">
+                            <div className="flex justify-between text-muted-foreground">
+                              <span>Nominal Diajukan</span>
+                              <span className="font-semibold text-foreground">
+                                Rp {new Intl.NumberFormat('id-ID').format(Math.max(0, withdrawalBreakdown.grossAmount))}
+                              </span>
+                            </div>
+                            <div className="flex justify-between text-muted-foreground">
+                              <span>Biaya Admin / Transfer</span>
+                              <span className="font-semibold text-rose-500">
+                                -Rp {new Intl.NumberFormat('id-ID').format(withdrawalBreakdown.adminFee)}
+                              </span>
+                            </div>
+                            <div className="pt-2 border-t border-border flex justify-between items-baseline">
+                              <span className="font-bold text-foreground">Dana Diterima Bersih</span>
+                              <span className="text-lg font-black text-emerald-600 dark:text-emerald-400">
+                                Rp {new Intl.NumberFormat('id-ID').format(withdrawalBreakdown.netAmount)}
+                              </span>
+                            </div>
+                          </div>
+                        </div>
+
+                        <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                          <div className="space-y-2">
+                            <Label className="text-xs font-bold uppercase tracking-wider text-muted-foreground">
+                              Metode Pencairan
+                            </Label>
+                            <div className="grid grid-cols-2 gap-2">
+                              <button
+                                type="button"
+                                onClick={() => handlePayoutMethodChange('BANK_TRANSFER')}
+                                className={cn(
+                                  'h-10 rounded-xl border text-xs font-bold transition-all cursor-pointer',
+                                  payoutMethod === 'BANK_TRANSFER'
+                                    ? 'bg-indigo-600 text-white border-indigo-600'
+                                    : 'bg-card border-border text-muted-foreground hover:text-foreground'
+                                )}
+                              >
+                                Transfer Bank
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => handlePayoutMethodChange('EWALLET')}
+                                className={cn(
+                                  'h-10 rounded-xl border text-xs font-bold transition-all cursor-pointer',
+                                  payoutMethod === 'EWALLET'
+                                    ? 'bg-indigo-600 text-white border-indigo-600'
+                                    : 'bg-card border-border text-muted-foreground hover:text-foreground'
+                                )}
+                              >
+                                E-Wallet
+                              </button>
+                            </div>
+                          </div>
+
+                          <div className="space-y-2">
+                            <Label className="text-xs font-bold uppercase tracking-wider text-muted-foreground">
+                              {payoutMethod === 'EWALLET' ? 'Pilih E-Wallet' : 'Pilih Bank'}
+                            </Label>
+                            <select
+                              value={bankOrProvider}
+                              onChange={(e) => setBankOrProvider(e.target.value)}
+                              className="w-full h-10 rounded-xl border border-input bg-card px-3 text-sm font-medium"
+                            >
+                              {(payoutMethod === 'EWALLET' ? EWALLET_OPTIONS : BANK_OPTIONS).map((opt) => (
+                                <option key={opt} value={opt}>
+                                  {opt}
+                                </option>
+                              ))}
+                            </select>
+                          </div>
+
+                          <div className="space-y-2">
+                            <Label className="text-xs font-bold uppercase tracking-wider text-muted-foreground">
+                              {payoutMethod === 'EWALLET' ? 'Nomor HP E-Wallet' : 'Nomor Rekening'}
+                            </Label>
+                            <Input
+                              type="text"
+                              placeholder={payoutMethod === 'EWALLET' ? 'Contoh: 081234567890' : 'Contoh: 1234567890'}
+                              value={accountNumber}
+                              onChange={(e) => setAccountNumber(e.target.value)}
+                              className="h-10 rounded-xl"
+                              required
+                            />
+                          </div>
+
+                          <div className="space-y-2">
+                            <Label className="text-xs font-bold uppercase tracking-wider text-muted-foreground">
+                              Nama Pemilik Rekening / Akun
+                            </Label>
+                            <Input
+                              type="text"
+                              placeholder="Sesuai nama di rekening/e-wallet"
+                              value={accountHolderName}
+                              onChange={(e) => setAccountHolderName(e.target.value)}
+                              className="h-10 rounded-xl"
+                              required
+                            />
+                          </div>
+                        </div>
+
+                        <div className="flex flex-wrap items-center justify-end gap-2 pt-2">
+                          <Button
+                            type="button"
+                            variant="outline"
+                            onClick={() => setIsWithdrawFormOpen(false)}
+                            className="h-10 rounded-xl"
+                          >
+                            Batal
+                          </Button>
+                          <Button
+                            type="submit"
+                            disabled={
+                              isSubmittingWithdrawal ||
+                              !withdrawalBreakdown.isValidAmount ||
+                              withdrawalBreakdown.grossAmount > (affiliateAccount.balance || 0)
+                            }
+                            className="bg-emerald-600 hover:bg-emerald-700 text-white font-bold h-10 px-6 rounded-xl"
+                          >
+                            {isSubmittingWithdrawal ? (
+                              <>
+                                <Loader2 className="h-4 w-4 animate-spin mr-2" /> Mengirim...
+                              </>
+                            ) : (
+                              'Kirim Pengajuan Penarikan'
+                            )}
+                          </Button>
+                        </div>
+                      </form>
+                    )}
+                  </CardContent>
+                </Card>
+
                 <Card className="bg-card border-border shadow-sm rounded-2xl overflow-hidden mt-6">
                   <CardHeader className="p-6 sm:p-8">
                     <CardTitle className="text-xl font-extrabold text-foreground">Tautan & Kode Referal Anda</CardTitle>
@@ -1923,6 +2251,75 @@ export default function ProfilePage() {
                             </div>
                           </div>
                         ))}
+                      </div>
+                    )}
+                  </CardContent>
+                </Card>
+
+                {/* Riwayat Penarikan Komisi */}
+                <Card className="bg-card border-border shadow-sm rounded-2xl overflow-hidden mt-6">
+                  <CardHeader className="p-6 sm:p-8">
+                    <CardTitle className="text-xl font-extrabold text-foreground flex items-center gap-2">
+                      <Banknote className="h-5 w-5 text-amber-500" />
+                      Riwayat Penarikan Komisi
+                    </CardTitle>
+                    <CardDescription className="text-sm">Status pengajuan pencairan saldo komisi Anda (pembayaran manual oleh admin).</CardDescription>
+                  </CardHeader>
+                  <CardContent className="px-6 sm:px-8 pb-8 pt-0">
+                    {isLoadingWithdrawals ? (
+                      <div className="flex justify-center py-8">
+                        <Loader2 className="h-8 w-8 animate-spin text-indigo-600" />
+                      </div>
+                    ) : affiliateWithdrawals.length === 0 ? (
+                      <div className="text-center py-12 text-muted-foreground bg-muted/15 border border-dashed border-border rounded-2xl p-8 space-y-2">
+                        <Wallet className="h-10 w-10 mx-auto text-muted-foreground/30" />
+                        <p className="text-sm font-bold text-foreground">Belum ada pengajuan penarikan</p>
+                        <p className="text-xs text-muted-foreground max-w-xs mx-auto">Riwayat pencairan saldo komisi Anda akan muncul di sini setelah Anda mengajukan penarikan.</p>
+                      </div>
+                    ) : (
+                      <div className="space-y-3.5">
+                        {affiliateWithdrawals.map((wd) => {
+                          const statusMeta = getWithdrawalStatusMeta(wd.status);
+                          return (
+                            <div key={wd.id} className="p-4 sm:p-5 bg-muted/20 border border-border/80 rounded-2xl space-y-2.5">
+                              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                                <div className="space-y-1 min-w-0">
+                                  <div className="flex flex-wrap items-center gap-2">
+                                    <p className="font-extrabold text-foreground text-sm">
+                                      {getPayoutMethodLabel(wd.payout_method)} • {wd.bank_or_provider} ({wd.account_number})
+                                    </p>
+                                    <span className={cn('px-2.5 py-0.5 text-[10px] font-bold rounded-full border', statusMeta.badgeClass)}>
+                                      {statusMeta.label}
+                                    </span>
+                                  </div>
+                                  <p className="text-xs text-muted-foreground">
+                                    a.n. <span className="font-semibold text-foreground/90">{wd.account_holder_name}</span> •{' '}
+                                    {new Date(wd.created_at).toLocaleDateString('id-ID', {
+                                      day: 'numeric',
+                                      month: 'long',
+                                      year: 'numeric',
+                                      hour: '2-digit',
+                                      minute: '2-digit',
+                                    })}
+                                  </p>
+                                </div>
+                                <div className="sm:text-right shrink-0 space-y-0.5">
+                                  <p className="font-extrabold text-foreground text-base">
+                                    Diterima: Rp {new Intl.NumberFormat('id-ID').format(wd.net_amount)}
+                                  </p>
+                                  <p className="text-[11px] text-muted-foreground">
+                                    Tarik Rp {new Intl.NumberFormat('id-ID').format(wd.amount)} − Admin Rp {new Intl.NumberFormat('id-ID').format(wd.admin_fee)}
+                                  </p>
+                                </div>
+                              </div>
+                              {wd.admin_note && (
+                                <div className="px-3 py-2 rounded-xl bg-card border border-border text-xs text-muted-foreground">
+                                  <span className="font-bold text-foreground">Catatan Admin:</span> {wd.admin_note}
+                                </div>
+                              )}
+                            </div>
+                          );
+                        })}
                       </div>
                     )}
                   </CardContent>

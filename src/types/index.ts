@@ -358,5 +358,29 @@ export interface StudyLog {
   created_at: string;
 }
 
+export type PayoutMethod = 'BANK_TRANSFER' | 'EWALLET';
+
+export type WithdrawalStatus = 'PENDING' | 'PROCESSING' | 'PAID' | 'REJECTED';
+
+export interface AffiliateWithdrawal {
+  id: string;
+  user_id: string;
+  affiliate_id: string;
+  amount: number;
+  admin_fee: number;
+  net_amount: number;
+  payout_method: PayoutMethod;
+  bank_or_provider: string;
+  account_number: string;
+  account_holder_name: string;
+  status: WithdrawalStatus;
+  admin_note: string | null;
+  processed_by: string | null;
+  processed_at: string | null;
+  created_at: string;
+  updated_at: string;
+}
+
+
 
 
