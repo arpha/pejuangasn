@@ -2022,7 +2022,7 @@ export default function ProfilePage() {
                               type="number"
                               min={MIN_WITHDRAWAL_AMOUNT}
                               max={affiliateAccount.balance || 0}
-                              step={1000}
+                              step={1}
                               value={withdrawAmount}
                               onChange={(e) => setWithdrawAmount(e.target.value)}
                               className="h-11 rounded-xl font-bold"
