@@ -10,7 +10,7 @@ export default function KetentuanLayananPage() {
       title: '1. Ketentuan Umum',
       color: 'text-indigo-600 dark:text-indigo-400 bg-indigo-500/10',
       content: [
-        'Kawan ASN adalah platform belajar mandiri dan simulasi CAT BKN untuk persiapan seleksi CPNS.',
+        'KelasKuy adalah platform belajar mandiri dan simulasi CAT BKN untuk persiapan seleksi CPNS.',
         'Dengan mendaftar atau menggunakan layanan kami, Anda menyatakan setuju untuk terikat oleh syarat dan ketentuan ini secara penuh.',
         'Kami berhak memperbarui ketentuan ini sewaktu-waktu demi menyesuaikan dengan regulasi BKN terbaru.',
       ],
@@ -21,8 +21,8 @@ export default function KetentuanLayananPage() {
       color: 'text-sky-600 dark:text-sky-400 bg-sky-500/10',
       content: [
         'Anda wajib memberikan informasi profil yang benar, akurat, dan terbaru saat melakukan pendaftaran.',
-        'Satu akun Kawan ASN hanya boleh digunakan oleh satu pengguna terdaftar. Anda dilarang membagikan akses login (username/password) kepada orang lain.',
-        'Pihak Kawan ASN berhak menangguhkan atau menghapus akun secara permanen jika ditemukan indikasi penyalahgunaan atau penggunaan akun secara bersamaan (multi-login).',
+        'Satu akun KelasKuy hanya boleh digunakan oleh satu pengguna terdaftar. Anda dilarang membagikan akses login (username/password) kepada orang lain.',
+        'Pihak KelasKuy berhak menangguhkan atau menghapus akun secara permanen jika ditemukan indikasi penyalahgunaan atau penggunaan akun secara bersamaan (multi-login).',
       ],
     },
     {
@@ -50,7 +50,7 @@ export default function KetentuanLayananPage() {
       title: '5. Program Afiliasi & Kemitraan',
       color: 'text-purple-600 dark:text-purple-400 bg-purple-500/10',
       content: [
-        'Setiap pengguna Kawan ASN dapat berpartisipasi dalam program afiliasi dengan membagikan kode referral unik mereka.',
+        'Setiap pengguna KelasKuy dapat berpartisipasi dalam program afiliasi dengan membagikan kode referral unik mereka.',
         'Komisi sebesar Rp 10.000 akan diberikan untuk setiap pengguna baru yang mendaftar menggunakan kode referral Anda dan melakukan pembayaran paket Premium pertamanya.',
         'Segala bentuk manipulasi pendaftaran (seperti self-referral menggunakan email palsu atau spam) akan menyebabkan komisi hangus dan pemblokiran akun afiliasi Anda.',
         'Pencairan komisi afiliasi dilakukan secara berkala setelah melewati proses audit keamanan sistem.',
@@ -61,8 +61,8 @@ export default function KetentuanLayananPage() {
       title: '6. Hak Kekayaan Intelektual',
       color: 'text-rose-600 dark:text-rose-400 bg-rose-500/10',
       content: [
-        'Seluruh bank soal, penjelasan materi, kode pemrograman website, desain antarmuka, dan logo Kawan ASN adalah hak cipta dilindungi.',
-        'Anda dilarang keras menyalin, menyebarluaskan, memperjualbelikan, atau melakukan scraping otomatis (web scraping) pada bank soal dan materi di platform Kawan ASN tanpa izin tertulis dari kami.',
+        'Seluruh bank soal, penjelasan materi, kode pemrograman website, desain antarmuka, dan logo KelasKuy adalah hak cipta dilindungi.',
+        'Anda dilarang keras menyalin, menyebarluaskan, memperjualbelikan, atau melakukan scraping otomatis (web scraping) pada bank soal dan materi di platform KelasKuy tanpa izin tertulis dari kami.',
       ],
     },
     {
@@ -70,7 +70,7 @@ export default function KetentuanLayananPage() {
       title: '7. Batasan Tanggung Jawab',
       color: 'text-teal-600 dark:text-teal-400 bg-teal-500/10',
       content: [
-        'Kawan ASN berupaya menyajikan simulasi CAT yang seakurat mungkin dengan standar BKN. Namun, kami tidak menjamin kelulusan mutlak Anda dalam seleksi resmi CPNS.',
+        'KelasKuy berupaya menyajikan simulasi CAT yang seakurat mungkin dengan standar BKN. Namun, kami tidak menjamin kelulusan mutlak Anda dalam seleksi resmi CPNS.',
         'Kami tidak bertanggung jawab atas kegagalan teknis di luar sistem kami, seperti gangguan koneksi internet pengguna saat mengerjakan simulasi tryout.',
       ],
     },
@@ -87,7 +87,7 @@ export default function KetentuanLayananPage() {
           Ketentuan Layanan
         </h1>
         <p className="text-muted-foreground text-xs sm:text-sm">
-          Terakhir diperbarui: 16 Juli 2026. Harap baca syarat dan ketentuan penggunaan platform Kawan ASN berikut ini secara saksama.
+          Terakhir diperbarui: 16 Juli 2026. Harap baca syarat dan ketentuan penggunaan platform KelasKuy berikut ini secara saksama.
         </p>
       </div>
 
@@ -122,7 +122,7 @@ export default function KetentuanLayananPage() {
       <div className="bg-muted/30 border border-border rounded-2xl p-6 sm:p-8 text-center space-y-3">
         <h3 className="font-extrabold text-foreground text-sm">Ada pertanyaan mengenai Ketentuan Layanan kami?</h3>
         <p className="text-muted-foreground text-xs leading-relaxed max-w-lg mx-auto">
-          Hubungi tim bantuan kami melalui menu Kontak untuk mendapatkan klarifikasi lebih lanjut mengenai hak dan kewajiban Anda selama menggunakan Kawan ASN.
+          Hubungi tim bantuan kami melalui menu Kontak untuk mendapatkan klarifikasi lebih lanjut mengenai hak dan kewajiban Anda selama menggunakan KelasKuy.
         </p>
       </div>
     </div>

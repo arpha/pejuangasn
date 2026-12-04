@@ -12,7 +12,7 @@ export default function KontakPage() {
       description: 'Layanan bantuan cepat untuk masalah aktivasi Premium, konfirmasi pembayaran, atau kendala teknis akun.',
       value: '+62 812-3456-7890',
       actionText: 'Kirim Pesan WhatsApp',
-      href: 'https://wa.me/6281234567890?text=Halo%20Admin%20Kawan%20ASN%2C%20saya%20butuh%20bantuan%20terkait...',
+      href: 'https://wa.me/6281234567890?text=Halo%20Admin%20KelasKuy%2C%20saya%20butuh%20bantuan%20terkait...',
       color: 'border-emerald-500/20 hover:border-emerald-500/40 bg-emerald-500/[0.02]',
       iconColor: 'text-emerald-600 dark:text-emerald-400 bg-emerald-500/10',
       btnStyle: 'bg-emerald-600 hover:bg-emerald-700 text-white',
@@ -21,9 +21,9 @@ export default function KontakPage() {
       icon: Mail,
       title: 'Email Support',
       description: 'Hubungi kami via email untuk kerja sama kemitraan, kendala login/keamanan akun, atau kritik dan saran.',
-      value: 'support@kawanasn.id',
+      value: 'halokelaskuy@gmail.com',
       actionText: 'Kirim Email',
-      href: 'mailto:support@kawanasn.id',
+      href: 'mailto:halokelaskuy@gmail.com',
       color: 'border-indigo-500/20 hover:border-indigo-500/40 bg-indigo-500/[0.02]',
       iconColor: 'text-indigo-600 dark:text-indigo-400 bg-indigo-500/10',
       btnStyle: 'bg-indigo-600 hover:bg-indigo-700 text-white',
@@ -38,7 +38,7 @@ export default function KontakPage() {
         </svg>
       ),
       title: 'Telegram Group',
-      description: 'Gabung komunitas belajar nasional Kawan ASN untuk berdiskusi soal dan info terkini seleksi CPNS.',
+      description: 'Gabung komunitas belajar nasional KelasKuy untuk berdiskusi soal dan info terkini seleksi CPNS.',
       actionText: 'Gabung Grup',
       href: 'https://t.me/kawanasn',
       color: 'text-sky-600 dark:text-sky-400 bg-sky-500/10 hover:bg-sky-500/20',
@@ -79,7 +79,7 @@ export default function KontakPage() {
           <PhoneCall className="h-4 w-4" /> Hubungi Kami
         </div>
         <h1 className="text-3xl sm:text-4xl font-extrabold text-foreground tracking-tight">
-          Kontak Kawan ASN
+          Kontak KelasKuy
         </h1>
         <p className="text-muted-foreground text-sm sm:text-base max-w-3xl">
           Kami siap membantu langkah sukses Anda menghadapi seleksi CPNS. Hubungi tim dukungan pelanggan kami atau bergabung dengan media sosial resmi kami.

@@ -20,7 +20,7 @@ export default function KebijakanPrivasiPage() {
       title: '2. Penggunaan Informasi Anda',
       color: 'text-sky-600 dark:text-sky-400 bg-sky-500/10',
       content: [
-        'Mengelola akun belajar Kawan ASN dan memproses transaksi paket Premium secara otomatis.',
+        'Mengelola akun belajar KelasKuy dan memproses transaksi paket Premium secara otomatis.',
         'Menampilkan skor dan peringkat Anda di papan peringkat (leaderboard) nasional untuk persaingan tryout kelompok.',
         'Menyediakan rekomendasi personal berupa materi yang perlu ditingkatkan berdasarkan hasil tryout sebelumnya.',
         'Mengirimkan informasi transaksi, berita belajar terbaru, atau verifikasi kode referral program afiliasi.',
@@ -67,7 +67,7 @@ export default function KebijakanPrivasiPage() {
           Kebijakan Privasi
         </h1>
         <p className="text-muted-foreground text-xs sm:text-sm">
-          Terakhir diperbarui: 16 Juli 2026. Kami berkomitmen untuk menjaga kerahasiaan dan keamanan setiap data belajar Anda di Kawan ASN.
+          Terakhir diperbarui: 16 Juli 2026. Kami berkomitmen untuk menjaga kerahasiaan dan keamanan setiap data belajar Anda di KelasKuy.
         </p>
       </div>
 

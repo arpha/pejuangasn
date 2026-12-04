@@ -99,7 +99,7 @@ export default function LoginPage() {
         <CardHeader className="space-y-4 text-center p-6 sm:p-8">
           <LogoIcon size={56} disableDarkInvert={true} className="mx-auto" />
           <div className="space-y-1">
-            <CardTitle className="text-2xl font-black tracking-tight text-gray-900 dark:text-white">Masuk Kawan ASN</CardTitle>
+            <CardTitle className="text-2xl font-black tracking-tight text-gray-900 dark:text-white">Masuk KelasKuy</CardTitle>
             <CardDescription className="text-gray-500 dark:text-slate-400 text-sm">Akses modul pembelajaran dan Tryout CAT Anda</CardDescription>
           </div>
         </CardHeader>

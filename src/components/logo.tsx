@@ -12,7 +12,7 @@ export function LogoIcon({ size = 40, disableDarkInvert = false, className, styl
   return (
     <img
       src="/logo.png"
-      alt="Kawan ASN Logo Icon"
+      alt="KelasKuy Logo Icon"
       width={displaySize}
       height={displaySize}
       className={cn(
@@ -38,19 +38,42 @@ export function Logo({
   disableDarkInvert?: boolean;
 }) {
   if (showText) {
-    // Multiply the base size by 3 for 3x scaling
-    const displayHeight = size * 3;
+    const kHeight = Math.round(size * 0.78);
+    const textSize = Math.round(size * 0.88);
+    const kGapAfter = Math.max(1, Math.round(size * 0.03));
+    const kGapBefore = Math.max(2, Math.round(size * 0.08));
+    const kIconClass = cn(
+      "inline-block shrink-0 object-contain",
+      !disableDarkInvert && "dark:brightness-0 dark:invert"
+    );
+
     return (
-      <img
-        src="/logo-full.png"
-        alt="Kawan ASN Logo"
+      <span
+        aria-label="KelasKuy"
         className={cn(
-          "select-none shrink-0 object-contain",
-          !disableDarkInvert && "dark:brightness-0 dark:invert",
+          "inline-flex items-baseline select-none shrink-0 font-bold tracking-tight leading-none text-[#273D52]",
+          !disableDarkInvert && "dark:text-white",
           className
         )}
-        style={{ height: displayHeight, width: "auto" }}
-      />
+        style={{ fontSize: textSize }}
+      >
+        <img
+          src="/logo-k.png"
+          alt=""
+          aria-hidden="true"
+          className={kIconClass}
+          style={{ height: kHeight, width: "auto", marginRight: kGapAfter }}
+        />
+        <span>elas</span>
+        <img
+          src="/logo-k.png"
+          alt=""
+          aria-hidden="true"
+          className={kIconClass}
+          style={{ height: kHeight, width: "auto", marginLeft: kGapBefore, marginRight: kGapAfter }}
+        />
+        <span>uy</span>
+      </span>
     );
   }
 

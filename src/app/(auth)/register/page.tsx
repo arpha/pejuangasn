@@ -90,7 +90,7 @@ export default function RegisterPage() {
       };
 
       setProfile(clientProfile);
-      toast.success('Pendaftaran berhasil! Selamat datang di Kawan ASN.');
+      toast.success('Pendaftaran berhasil! Selamat datang di KelasKuy.');
       router.push('/dashboard');
     } catch (err) {
       const error = err as Error;
@@ -113,12 +113,12 @@ export default function RegisterPage() {
       >
         <ArrowLeft className="h-4 w-4" /> Kembali ke Beranda
       </Link>
- 
+
       <Card className="w-full max-w-2xl border-gray-200 dark:border-white/[0.12] bg-white dark:bg-[#1E293B] shadow-xl dark:shadow-2xl rounded-3xl overflow-hidden relative mt-12 mb-12">
         <CardHeader className="space-y-4 text-center p-6 sm:p-8">
           <LogoIcon size={56} disableDarkInvert={true} className="mx-auto" />
           <div className="space-y-1">
-            <CardTitle className="text-2xl font-black tracking-tight text-gray-900 dark:text-white">Daftar Kawan ASN</CardTitle>
+            <CardTitle className="text-2xl font-black tracking-tight text-gray-900 dark:text-white">Daftar KelasKuy</CardTitle>
             <CardDescription className="text-gray-500 dark:text-slate-400 text-sm">Mulai langkah sukses Anda menjadi ASN hari ini</CardDescription>
           </div>
         </CardHeader>
@@ -142,7 +142,7 @@ export default function RegisterPage() {
                 </div>
                 {errors.fullName && <p className="text-xs text-rose-500 font-medium mt-1">{errors.fullName.message}</p>}
               </div>
- 
+
               {/* Email Field */}
               <div className="space-y-1.5">
                 <Label htmlFor="email" className="text-xs font-bold text-slate-300 uppercase tracking-wider">
@@ -160,7 +160,7 @@ export default function RegisterPage() {
                 </div>
                 {errors.email && <p className="text-xs text-rose-500 font-medium mt-1">{errors.email.message}</p>}
               </div>
- 
+
               {/* WhatsApp Field */}
               <div className="space-y-1.5">
                 <Label htmlFor="whatsapp" className="text-xs font-bold text-slate-300 uppercase tracking-wider">
@@ -178,7 +178,7 @@ export default function RegisterPage() {
                 </div>
                 {errors.whatsapp && <p className="text-xs text-rose-500 font-medium mt-1">{errors.whatsapp.message}</p>}
               </div>
- 
+
               {/* Password Field */}
               <div className="space-y-1.5">
                 <Label htmlFor="password" className="text-xs font-bold text-slate-300 uppercase tracking-wider">
@@ -196,7 +196,7 @@ export default function RegisterPage() {
                 </div>
                 {errors.password && <p className="text-xs text-rose-500 font-medium mt-1">{errors.password.message}</p>}
               </div>
- 
+
               {/* Confirm Password Field */}
               <div className="space-y-1.5">
                 <Label htmlFor="confirmPassword" className="text-xs font-bold text-slate-300 uppercase tracking-wider">
@@ -254,7 +254,7 @@ export default function RegisterPage() {
                   <Link href="/kebijakan-privasi" target="_blank" className="text-indigo-600 dark:text-indigo-400 hover:underline font-bold">
                     Kebijakan Privasi
                   </Link>{' '}
-                  Kawan ASN.
+                  KelasKuy.
                 </Label>
               </div>
               {errors.agreeTerms && <p className="text-xs text-rose-500 font-medium mt-1">{errors.agreeTerms.message}</p>}
