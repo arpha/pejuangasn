@@ -9,6 +9,7 @@ import {
 } from '@/lib/membership';
 import {
   createDuitkuInquirySignature,
+  createDuitkuPopSignature,
   getDuitkuConfig,
   getDuitkuQrisCandidates,
   resolveDuitkuPaymentMethod,
@@ -388,13 +389,68 @@ export async function POST(req: NextRequest) {
       reference?: string;
     } = {};
     let duitkuSucceeded = false;
+    let isDuitkuPop = false;
+    const forcePop = process.env.DUITKU_USE_POP === 'true';
 
-    for (const candidateMethod of methodCandidates) {
-      usedPaymentMethod = candidateMethod;
-      const duitkuPayload = {
+    if (!forcePop) {
+      for (const candidateMethod of methodCandidates) {
+        usedPaymentMethod = candidateMethod;
+        const duitkuPayload = {
+          merchantCode: duitku.merchantCode,
+          paymentAmount: pricing.totalAmount,
+          paymentMethod: candidateMethod,
+          merchantOrderId: transactionId,
+          productDetails: transactionTitle.substring(0, 255),
+          additionalParam: '',
+          merchantUserInfo: (profile.full_name || user.email || 'Peserta').substring(0, 50),
+          customerVaName: (profile.full_name || 'Peserta KelasKuy').substring(0, 20),
+          email: user.email || 'user@kelaskuy.com',
+          phoneNumber: profile.whatsapp || '081234567890',
+          itemDetails: duitkuItems,
+          customerDetail: {
+            firstName: (profile.full_name || 'Peserta').substring(0, 50),
+            email: user.email || 'user@kelaskuy.com',
+            phoneNumber: profile.whatsapp || '081234567890',
+          },
+          callbackUrl,
+          returnUrl,
+          signature,
+          // QRIS acquirers (NQ/SP) enforce <= 60 minutes validity; VA supports 24 hours (1440m)
+          expiryPeriod: paymentType === 'qris' ? 60 : 1440,
+        };
+
+        const duitkuResponse = await fetch(`${duitku.baseUrl}/v2/inquiry`, {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            Accept: 'application/json',
+          },
+          body: JSON.stringify(duitkuPayload),
+        });
+
+        const parsed = await duitkuResponse.json().catch(() => ({}));
+        duitkuData = parsed;
+
+        if (duitkuResponse.ok && (!parsed.statusCode || parsed.statusCode === '00')) {
+          duitkuSucceeded = true;
+          break;
+        }
+
+        console.warn(`Duitku Inquiry attempt failed for method ${candidateMethod}:`, parsed);
+      }
+    }
+
+    // Fallback to Duitku POP (/api/merchant/createInvoice) if direct v2/inquiry fails or POP mode is enabled
+    if (!duitkuSucceeded) {
+      const popTimestamp = String(Date.now());
+      const popSignature = createDuitkuPopSignature({
         merchantCode: duitku.merchantCode,
+        timestamp: popTimestamp,
+        apiKey: duitku.apiKey,
+      });
+
+      const popPayload = {
         paymentAmount: pricing.totalAmount,
-        paymentMethod: candidateMethod,
         merchantOrderId: transactionId,
         productDetails: transactionTitle.substring(0, 255),
         additionalParam: '',
@@ -410,32 +466,33 @@ export async function POST(req: NextRequest) {
         },
         callbackUrl,
         returnUrl,
-        signature,
-        expiryPeriod: 1440,
+        expiryPeriod: paymentType === 'qris' ? 60 : 1440,
       };
 
-      const duitkuResponse = await fetch(`${duitku.baseUrl}/v2/inquiry`, {
+      const popResponse = await fetch(`${duitku.popBaseUrl}/createInvoice`, {
         method: 'POST',
         headers: {
-          'Content-Type': 'application/json',
           Accept: 'application/json',
+          'Content-Type': 'application/json',
+          'x-duitku-signature': popSignature,
+          'x-duitku-timestamp': popTimestamp,
+          'x-duitku-merchantcode': duitku.merchantCode,
         },
-        body: JSON.stringify(duitkuPayload),
+        body: JSON.stringify(popPayload),
       });
 
-      const parsed = await duitkuResponse.json().catch(() => ({}));
-      duitkuData = parsed;
-
-      if (duitkuResponse.ok && (!parsed.statusCode || parsed.statusCode === '00')) {
+      const popParsed = await popResponse.json().catch(() => ({}));
+      if (popResponse.ok && popParsed.paymentUrl) {
+        duitkuData = popParsed;
         duitkuSucceeded = true;
-        break;
+        isDuitkuPop = true;
+      } else {
+        console.error('Duitku POP createInvoice Error:', popParsed);
       }
-
-      console.warn(`Duitku Inquiry attempt failed for method ${candidateMethod}:`, parsed);
     }
 
     if (!duitkuSucceeded) {
-      console.error('Duitku Inquiry API Error (all candidates failed):', duitkuData);
+      console.error('Duitku Inquiry & POP API Error (all attempts failed):', duitkuData);
       await supabaseAdmin.from('transactions').update({ status: 'FAILED' }).eq('id', transactionId);
       return NextResponse.json(
         { error: duitkuData.statusMessage || duitkuData.Message || 'Gagal membuat transaksi pembayaran dengan Duitku' },
@@ -444,9 +501,15 @@ export async function POST(req: NextRequest) {
     }
 
     let paymentDetail = '';
-    const bankNameStr = paymentType === 'bank_transfer' ? (bank || usedPaymentMethod) : usedPaymentMethod;
+    const bankNameStr = isDuitkuPop
+      ? 'DUITKU'
+      : paymentType === 'bank_transfer'
+        ? (bank || usedPaymentMethod)
+        : usedPaymentMethod;
 
-    if (paymentType === 'bank_transfer') {
+    if (isDuitkuPop) {
+      paymentDetail = duitkuData.paymentUrl || '';
+    } else if (paymentType === 'bank_transfer') {
       paymentDetail = duitkuData.vaNumber || duitkuData.paymentUrl || '';
     } else if (paymentType === 'qris') {
       if (duitkuData.qrString) {
@@ -459,15 +522,12 @@ export async function POST(req: NextRequest) {
     const updateFields: Record<string, unknown> = {
       payment_detail: paymentDetail,
       bank_name: bankNameStr,
-    };
-
-    if (!isLegacyFallback && resolvedPlan) {
-      updateFields.discount_detail = {
+      discount_detail: {
         ...baseDiscountDetail,
         payment_url: duitkuData.paymentUrl || undefined,
         duitku_reference: duitkuData.reference || undefined,
-      };
-    }
+      },
+    };
 
     const { error: updateError } = await supabaseAdmin
       .from('transactions')
@@ -485,6 +545,7 @@ export async function POST(req: NextRequest) {
       reference: duitkuData.reference || null,
       bankName: bankNameStr,
       paymentType,
+      isDuitkuPop,
       isSimulation: false,
     });
   } catch (err: unknown) {

@@ -11,12 +11,29 @@ export function getDuitkuConfig() {
     ? 'https://passport.duitku.com/webapi/api/merchant'
     : 'https://sandbox.duitku.com/webapi/api/merchant';
 
+  const popBaseUrl = isProduction
+    ? 'https://api-prod.duitku.com/api/merchant'
+    : 'https://api-sandbox.duitku.com/api/merchant';
+
   return {
     merchantCode,
     apiKey,
     isProduction,
     baseUrl,
+    popBaseUrl,
   };
+}
+
+/**
+ * Generates Duitku POP createInvoice SHA-256 signature: SHA256(merchantCode + timestamp + apiKey)
+ */
+export function createDuitkuPopSignature(params: {
+  merchantCode: string;
+  timestamp: string;
+  apiKey: string;
+}): string {
+  const raw = `${params.merchantCode}${params.timestamp}${params.apiKey}`;
+  return crypto.createHash('sha256').update(raw).digest('hex');
 }
 
 /**
@@ -60,7 +77,7 @@ export function createDuitkuGetPaymentMethodSignature(params: {
   return crypto.createHash('sha256').update(raw).digest('hex');
 }
 
-export const DUITKU_QRIS_FALLBACK_ORDER = ['NQ', 'GQ', 'SQ', 'LQ', 'SP'] as const;
+export const DUITKU_QRIS_FALLBACK_ORDER = ['NQ', 'SP'] as const;
 
 /**
  * Maps internal payment choice (bank_transfer + bca/bni/bri or qris) to Duitku paymentMethod codes.

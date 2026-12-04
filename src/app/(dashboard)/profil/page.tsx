@@ -460,6 +460,8 @@ export default function ProfilePage() {
         toast.success('🎉 Paket keanggotaan berhasil diaktifkan!', { id: toastId });
       } else if (data.isSimulation) {
         toast.success('🎉 Simulasi Invoice berhasil dibuat! Silakan selesaikan pembayaran.', { id: toastId });
+      } else if (data.isDuitkuPop && data.paymentUrl) {
+        toast.success('Invoice Duitku berhasil dibuat! Silakan selesaikan pembayaran di halaman Duitku.', { id: toastId });
       } else {
         toast.success('Invoice berhasil dibuat! Silakan lakukan pembayaran.', { id: toastId });
       }
@@ -1110,15 +1112,28 @@ export default function ProfilePage() {
                         </div>
                       </div>
                       {pendingTx.payment_method === 'QRIS' ? (
-                        <div className="text-center space-y-4 max-w-sm mx-auto">
-                          <p className="text-sm font-bold text-foreground">Pindai Kode QRIS:</p>
-                          {pendingTx.payment_detail ? (
+                        pendingTx.payment_detail && (pendingTx.payment_detail.includes('create-qr-code') || pendingTx.payment_detail.startsWith('data:image/') || pendingTx.payment_detail.includes('simulated-qr')) ? (
+                          <div className="text-center space-y-4 max-w-sm mx-auto">
+                            <p className="text-sm font-bold text-foreground">Pindai Kode QRIS:</p>
                             <div className="bg-white p-4 rounded-2xl w-fit mx-auto border border-border shadow-sm"><img src={pendingTx.payment_detail} alt="QRIS" className="w-56 h-56 mx-auto object-contain" /></div>
-                          ) : (
-                            <div className="flex flex-col items-center py-10"><Loader2 className="h-8 w-8 animate-spin text-indigo-600" /><p className="text-xs text-muted-foreground mt-2">Menghasilkan QRIS...</p></div>
-                          )}
-                          <p className="text-xs text-muted-foreground">Gunakan GoPay, OVO, Dana, LinkAja, ShopeePay atau Mobile Banking.</p>
-                        </div>
+                            <p className="text-xs text-muted-foreground">Gunakan GoPay, OVO, Dana, LinkAja, ShopeePay atau Mobile Banking.</p>
+                          </div>
+                        ) : (
+                          <div className="text-center space-y-4 max-w-md mx-auto p-5 border border-indigo-500/20 bg-indigo-500/[0.03] rounded-2xl">
+                            <QrCode className="h-10 w-10 mx-auto text-indigo-600 dark:text-indigo-400" />
+                            <div className="space-y-1">
+                              <p className="text-sm font-bold text-foreground">Selesaikan Pembayaran di Halaman Duitku</p>
+                              <p className="text-xs text-muted-foreground">Klik tombol di bawah untuk membuka QRIS / kanal pembayaran resmi Duitku.</p>
+                            </div>
+                            {(pendingTx.discount_detail?.payment_url || pendingTx.payment_detail) && (
+                              <a href={pendingTx.discount_detail?.payment_url || pendingTx.payment_detail} target="_blank" rel="noopener noreferrer" className="inline-block">
+                                <Button type="button" className="bg-indigo-600 hover:bg-indigo-700 text-white font-bold h-10 rounded-xl px-6">
+                                  Bayar Sekarang di Duitku
+                                </Button>
+                              </a>
+                            )}
+                          </div>
+                        )
                       ) : (
                         <div className="space-y-4 max-w-md mx-auto">
                           <div className="p-4 border border-border rounded-xl space-y-3 bg-muted/10">
@@ -1439,11 +1454,28 @@ export default function ProfilePage() {
                         </div>
                       </div>
                       {pendingTx.payment_method === 'QRIS' ? (
-                        <div className="text-center space-y-4 max-w-sm mx-auto">
-                          <p className="text-sm font-bold text-foreground">Pindai Kode QRIS:</p>
-                          {pendingTx.payment_detail ? (<div className="bg-white p-4 rounded-2xl w-fit mx-auto border border-border shadow-sm"><img src={pendingTx.payment_detail} alt="QRIS" className="w-56 h-56 mx-auto object-contain" /></div>) : (<div className="flex flex-col items-center py-10"><Loader2 className="h-8 w-8 animate-spin text-indigo-600" /><p className="text-xs text-muted-foreground mt-2">Menghasilkan QRIS...</p></div>)}
-                          <p className="text-xs text-muted-foreground">Gunakan GoPay, OVO, Dana, LinkAja, ShopeePay atau Mobile Banking.</p>
-                        </div>
+                        pendingTx.payment_detail && (pendingTx.payment_detail.includes('create-qr-code') || pendingTx.payment_detail.startsWith('data:image/') || pendingTx.payment_detail.includes('simulated-qr')) ? (
+                          <div className="text-center space-y-4 max-w-sm mx-auto">
+                            <p className="text-sm font-bold text-foreground">Pindai Kode QRIS:</p>
+                            <div className="bg-white p-4 rounded-2xl w-fit mx-auto border border-border shadow-sm"><img src={pendingTx.payment_detail} alt="QRIS" className="w-56 h-56 mx-auto object-contain" /></div>
+                            <p className="text-xs text-muted-foreground">Gunakan GoPay, OVO, Dana, LinkAja, ShopeePay atau Mobile Banking.</p>
+                          </div>
+                        ) : (
+                          <div className="text-center space-y-4 max-w-md mx-auto p-5 border border-indigo-500/20 bg-indigo-500/[0.03] rounded-2xl">
+                            <QrCode className="h-10 w-10 mx-auto text-indigo-600 dark:text-indigo-400" />
+                            <div className="space-y-1">
+                              <p className="text-sm font-bold text-foreground">Selesaikan Pembayaran di Halaman Duitku</p>
+                              <p className="text-xs text-muted-foreground">Klik tombol di bawah untuk membuka QRIS / kanal pembayaran resmi Duitku.</p>
+                            </div>
+                            {(pendingTx.discount_detail?.payment_url || pendingTx.payment_detail) && (
+                              <a href={pendingTx.discount_detail?.payment_url || pendingTx.payment_detail} target="_blank" rel="noopener noreferrer" className="inline-block">
+                                <Button type="button" className="bg-indigo-600 hover:bg-indigo-700 text-white font-bold h-10 rounded-xl px-6">
+                                  Bayar Sekarang di Duitku
+                                </Button>
+                              </a>
+                            )}
+                          </div>
+                        )
                       ) : (
                         <div className="space-y-4 max-w-md mx-auto">
                           <div className="p-4 border border-border rounded-xl space-y-3 bg-muted/10">
