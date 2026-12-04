@@ -39,8 +39,53 @@ export interface MembershipWithPlanPrograms {
   membership_plans?: {
     id: string;
     scope_type?: 'SELECTED_PROGRAMS' | 'GROUP_ALL_SKB' | 'ALL_PROGRAMS';
-    membership_plan_programs?: Array<{ program_id: string }>;
+    membership_plan_programs?: Array<{
+      program_id: string;
+      programs?: { group_type?: string | null } | Array<{ group_type?: string | null }> | null;
+    }>;
   } | null;
+}
+
+/**
+ * Extracts active program group types (e.g. SKD, SKB, PPPK) from valid memberships and legacy status.
+ */
+export function extractActiveGroupTypes(params: {
+  activeMemberships: MembershipWithPlanPrograms[];
+  legacySubscriptionStatus?: string | null;
+}): string[] {
+  const { activeMemberships, legacySubscriptionStatus } = params;
+  const groupSet = new Set<string>();
+
+  for (const membership of activeMemberships) {
+    if (!isMembershipCurrentlyActive({ status: membership.status, expires_at: membership.expires_at })) {
+      continue;
+    }
+
+    const plan = membership.membership_plans;
+    if (!plan) continue;
+
+    if (plan.scope_type === 'ALL_PROGRAMS') {
+      groupSet.add('SKD');
+      groupSet.add('SKB');
+      groupSet.add('PPPK');
+    } else if (plan.scope_type === 'GROUP_ALL_SKB') {
+      groupSet.add('SKB');
+    }
+
+    for (const pp of plan.membership_plan_programs || []) {
+      const prog = Array.isArray(pp.programs) ? pp.programs[0] : pp.programs;
+      if (prog?.group_type) {
+        groupSet.add(prog.group_type);
+      }
+    }
+  }
+
+  // Backward compatibility: legacy PREMIUM accounts or demo toggle count as active SKD members
+  if (legacySubscriptionStatus === 'PREMIUM') {
+    groupSet.add('SKD');
+  }
+
+  return Array.from(groupSet);
 }
 
 /**

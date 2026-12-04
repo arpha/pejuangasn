@@ -254,6 +254,10 @@ export interface MembershipPlan {
   sort_order: number;
   created_at: string;
   programs?: Program[];
+  membership_plan_programs?: Array<{
+    program_id: string;
+    programs?: { group_type?: string | null } | Array<{ group_type?: string | null }> | null;
+  }>;
 }
 
 export interface PlanUpgradeDiscount {

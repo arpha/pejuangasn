@@ -28,7 +28,11 @@ import { toast } from 'sonner';
 
 import { supabase } from '@/lib/supabase';
 import { cn } from '@/lib/utils';
-import { calculatePlanCheckoutPricing, isMembershipCurrentlyActive } from '@/lib/membership';
+import {
+  calculatePlanCheckoutPricing,
+  extractActiveGroupTypes,
+  isMembershipCurrentlyActive,
+} from '@/lib/membership';
 import type { MembershipPlan, PlanUpgradeDiscount, UserMembership } from '@/types';
 import { useAuthStore } from '@/store/useAuthStore';
 import { Button } from '@/components/ui/button';
@@ -302,7 +306,7 @@ export default function ProfilePage() {
       if (!profile?.id) return [];
       const { data, error } = await supabase
         .from('user_memberships')
-        .select('*, membership_plans(*)')
+        .select('*, membership_plans(*, membership_plan_programs(program_id, programs(group_type)))')
         .eq('user_id', profile.id)
         .order('created_at', { ascending: false });
       if (error) return [];
@@ -329,6 +333,10 @@ export default function ProfilePage() {
     isMembershipCurrentlyActive({ status: m.status, expires_at: m.expires_at })
   );
   const activePlanIds = activeMemberships.map((m) => m.plan_id);
+  const activeGroupTypes = extractActiveGroupTypes({
+    activeMemberships,
+    legacySubscriptionStatus: profile?.subscription_status,
+  });
   const hasAnyActiveMembership = activeMemberships.length > 0 || profile?.subscription_status === 'PREMIUM';
 
   useEffect(() => {
@@ -398,6 +406,7 @@ export default function ProfilePage() {
           selectedPlan && hasAnyActiveMembership && !activePlanIds.includes(selectedPlan.id)
         ),
         activePlanIds,
+        activeGroupTypes,
         upgradeDiscounts,
         planId: selectedPlan && !isLegacyPlanPlaceholder ? selectedPlan.id : null,
         voucher: appliedVoucher,
@@ -1349,6 +1358,7 @@ export default function ProfilePage() {
                             memberPrice: plan.member_price ?? null,
                             hasActiveMembership: Boolean(hasAnyActiveMembership && !isOwned),
                             activePlanIds,
+                            activeGroupTypes,
                             upgradeDiscounts,
                             planId: plan.id === 'legacy-skd-premium' ? null : plan.id,
                             paymentType,

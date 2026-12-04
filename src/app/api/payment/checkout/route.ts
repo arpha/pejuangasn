@@ -4,6 +4,7 @@ import crypto from 'crypto';
 import {
   activateTransactionFulfillment,
   calculatePlanCheckoutPricing,
+  extractActiveGroupTypes,
   incrementVoucherUsage,
   isMembershipCurrentlyActive,
 } from '@/lib/membership';
@@ -78,12 +79,12 @@ export async function POST(req: NextRequest) {
 
     // Fetch user's active memberships (safe if table not migrated yet)
     let activePlanIds: string[] = [];
-    let activeGroupTypes: string[] = [];
+    let activeGroupTypes: string[] = profile.subscription_status === 'PREMIUM' ? ['SKD'] : [];
     let hasActiveMembership = profile.subscription_status === 'PREMIUM';
 
     const { data: userMemberships, error: umError } = await supabaseAdmin
       .from('user_memberships')
-      .select('id, plan_id, status, expires_at')
+      .select('id, plan_id, status, expires_at, membership_plans(id, scope_type, membership_plan_programs(program_id, programs(group_type)))')
       .eq('user_id', user.id)
       .eq('status', 'ACTIVE');
 
@@ -96,19 +97,10 @@ export async function POST(req: NextRequest) {
         hasActiveMembership = true;
       }
 
-      if (activePlanIds.length > 0) {
-        const { data: planPrograms } = await supabaseAdmin
-          .from('membership_plan_programs')
-          .select('program_id, programs(group_type)')
-          .in('plan_id', activePlanIds);
-
-        const groupSet = new Set<string>();
-        (planPrograms || []).forEach((pp: { programs?: { group_type?: string } | { group_type?: string }[] | null }) => {
-          const prog = Array.isArray(pp.programs) ? pp.programs[0] : pp.programs;
-          if (prog?.group_type) groupSet.add(prog.group_type);
-        });
-        activeGroupTypes = Array.from(groupSet);
-      }
+      activeGroupTypes = extractActiveGroupTypes({
+        activeMemberships: validMemberships as unknown as Parameters<typeof extractActiveGroupTypes>[0]['activeMemberships'],
+        legacySubscriptionStatus: profile.subscription_status,
+      });
     }
 
     // 4. Resolve target product: Tryout Package Ticket vs Membership Plan
