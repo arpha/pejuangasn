@@ -1,6 +1,6 @@
 'use client';
 
-import { useMemo } from 'react';
+import { useMemo, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import Link from 'next/link';
 import { 
@@ -23,17 +23,18 @@ import {
   ArrowRight,
   Lock
 } from 'lucide-react';
-import { toast } from 'sonner';
-
 import { supabase } from '@/lib/supabase';
 import { resolveAccountPlanState } from '@/lib/membership';
 import { useAuthStore } from '@/store/useAuthStore';
+import { useProgramAccess } from '@/hooks/useProgramAccess';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { ExamAttempt, Material, UserMaterialProgress, StudyLog, UserMembership } from '@/types';
 
 export default function DashboardPage() {
-  const { profile, setProfile } = useAuthStore();
+  const { profile } = useAuthStore();
+  const { programs, categoriesByProgram, canAccessProgram } = useProgramAccess();
+  const [selectedProgressProgramId, setSelectedProgressProgramId] = useState<string>('');
 
   // Fetch all user memberships (active & expired) to resolve Trial/Pro/Expired state accurately
   const { data: allMemberships = [] } = useQuery<UserMembership[]>({
@@ -129,30 +130,6 @@ export default function DashboardPage() {
     },
     enabled: !!profile?.id,
   });
-
-  const togglePremiumMock = async () => {
-    if (!profile) return;
-    const isCurrentlyUnlocked = planState.tier === 'TRIAL' || planState.tier === 'PRO';
-    const newStatus = isCurrentlyUnlocked ? 'EXPIRED' : 'TRIAL';
-    const newTrialEndsAt = newStatus === 'TRIAL' ? new Date(Date.now() + 3 * 86400000).toISOString() : null;
-
-    setProfile({
-      ...profile,
-      subscription_status: newStatus,
-      trial_ends_at: newTrialEndsAt,
-    });
-
-    toast.success(
-      newStatus === 'TRIAL'
-        ? 'Simulasi: Trial 3 Hari Aktif!'
-        : 'Simulasi: Status diubah ke EXPIRED (Terkunci)!'
-    );
-
-    await supabase
-      .from('profiles')
-      .update({ subscription_status: newStatus, trial_ends_at: newTrialEndsAt })
-      .eq('id', profile.id);
-  };
 
   const completedAttempts = attempts.filter((a) => a.status === 'COMPLETED');
 
@@ -291,27 +268,96 @@ export default function DashboardPage() {
   const passTiu = 80;
   const passTkp = 166;
 
-  // Materials progress calculations
-  const totalMaterials = materials.length;
+  // Dynamic materials progress scoped to user's active program(s)
+  const accessiblePrograms = useMemo(
+    () => programs.filter((p) => canAccessProgram(p.id)),
+    [programs, canAccessProgram]
+  );
+
+  const effectiveProgressScope = useMemo(() => {
+    if (accessiblePrograms.length === 0) return 'LOCKED';
+    if (accessiblePrograms.length === 1) return accessiblePrograms[0].id;
+    if (
+      selectedProgressProgramId &&
+      (selectedProgressProgramId === 'ALL' || accessiblePrograms.some((p) => p.id === selectedProgressProgramId))
+    ) {
+      return selectedProgressProgramId;
+    }
+    return 'ALL';
+  }, [accessiblePrograms, selectedProgressProgramId]);
+
+  const activeProgressProgram =
+    effectiveProgressScope !== 'ALL' && effectiveProgressScope !== 'LOCKED'
+      ? accessiblePrograms.find((p) => p.id === effectiveProgressScope) || null
+      : null;
+
+  const scopedMaterials = useMemo(() => {
+    if (!isPremium || effectiveProgressScope === 'LOCKED') return materials;
+    if (effectiveProgressScope === 'ALL') {
+      const accessibleIds = new Set(accessiblePrograms.map((p) => p.id));
+      return materials.filter((m) => accessibleIds.has(m.program_id || programs[0]?.id || ''));
+    }
+    return materials.filter((m) => (m.program_id || programs[0]?.id) === effectiveProgressScope);
+  }, [isPremium, effectiveProgressScope, materials, accessiblePrograms, programs]);
+
+  const totalMaterials = scopedMaterials.length;
   const completedMaterialIds = useMemo(() => {
     return new Set(materialProgress.filter((p) => p.is_completed).map((p) => p.material_id));
   }, [materialProgress]);
 
-  const completedMaterialsCount = completedMaterialIds.size;
+  const completedMaterialsCount = scopedMaterials.filter((m) => completedMaterialIds.has(m.id)).length;
   const overallMaterialPercent = totalMaterials > 0 ? Math.round((completedMaterialsCount / totalMaterials) * 100) : 0;
 
-  // Category breakdown
-  const twkMaterials = materials.filter((m) => m.category === 'TWK');
-  const tiuMaterials = materials.filter((m) => m.category === 'TIU');
-  const tkpMaterials = materials.filter((m) => m.category === 'TKP');
+  // Category breakdown (dynamic per active program/tab)
+  const progressCategoryCards = useMemo(() => {
+    const palette = [
+      { border: 'border-rose-500/20 bg-rose-500/[0.03]', text: 'text-rose-600 dark:text-rose-400', bar: 'bg-rose-500', icon: Flag },
+      { border: 'border-indigo-500/20 bg-indigo-500/[0.03]', text: 'text-indigo-600 dark:text-indigo-400', bar: 'bg-indigo-500', icon: Brain },
+      { border: 'border-emerald-500/20 bg-emerald-500/[0.03]', text: 'text-emerald-600 dark:text-emerald-400', bar: 'bg-emerald-500', icon: HeartHandshake },
+    ];
 
-  const twkCompleted = twkMaterials.filter((m) => completedMaterialIds.has(m.id)).length;
-  const tiuCompleted = tiuMaterials.filter((m) => completedMaterialIds.has(m.id)).length;
-  const tkpCompleted = tkpMaterials.filter((m) => completedMaterialIds.has(m.id)).length;
+    const configuredCats = activeProgressProgram ? categoriesByProgram.get(activeProgressProgram.id) || [] : [];
+    const distinctFromMaterials = Array.from(new Set(scopedMaterials.map((m) => m.category).filter(Boolean)));
+    const categoryCodes =
+      configuredCats.length > 0
+        ? configuredCats.map((c) => c.code)
+        : distinctFromMaterials.length > 0
+          ? distinctFromMaterials
+          : ['TWK', 'TIU', 'TKP'];
 
-  const twkPercent = twkMaterials.length > 0 ? Math.round((twkCompleted / twkMaterials.length) * 100) : 0;
-  const tiuPercent = tiuMaterials.length > 0 ? Math.round((tiuCompleted / tiuMaterials.length) * 100) : 0;
-  const tkpPercent = tkpMaterials.length > 0 ? Math.round((tkpCompleted / tkpMaterials.length) * 100) : 0;
+    return categoryCodes.map((code, idx) => {
+      const matchedCfg = configuredCats.find((c) => c.code === code);
+      const subtitle =
+        code === 'TWK'
+          ? 'Wawasan Kebangsaan'
+          : code === 'TIU'
+            ? 'Inteligensia Umum'
+            : code === 'TKP'
+              ? 'Karakteristik Pribadi'
+              : matchedCfg?.name || code;
+
+      const catMaterials = scopedMaterials.filter((m) => m.category === code);
+      const completed = catMaterials.filter((m) => completedMaterialIds.has(m.id)).length;
+      const percent = catMaterials.length > 0 ? Math.round((completed / catMaterials.length) * 100) : 0;
+      const style =
+        code === 'TWK'
+          ? palette[0]
+          : code === 'TIU'
+            ? palette[1]
+            : code === 'TKP'
+              ? palette[2]
+              : palette[idx % palette.length];
+
+      return {
+        code,
+        subtitle,
+        completed,
+        total: catMaterials.length,
+        percent,
+        style,
+      };
+    });
+  }, [activeProgressProgram, categoriesByProgram, scopedMaterials, completedMaterialIds]);
 
   // Find lowest category relative to passing grade
   let lowestCategory: 'TWK' | 'TIU' | 'TKP' = 'TWK';
@@ -401,21 +447,6 @@ export default function DashboardPage() {
           <h1 className="text-3xl font-extrabold text-foreground tracking-tight">Selamat Datang, {profile?.full_name}!</h1>
           <p className="text-muted-foreground">Berikut adalah rangkuman performa dan aktivitas belajar ASN Anda.</p>
         </div>
-        
-        {/* Admin Simulation Button */}
-        {profile?.role === 'admin' && (
-          <Button
-            onClick={togglePremiumMock}
-            className={`font-bold flex items-center gap-2 px-5 py-2.5 rounded-xl shadow-md border transition-all ${
-              planState.hasAnyAccess
-                ? 'bg-amber-500/10 hover:bg-amber-500/20 text-amber-600 dark:text-amber-400 border-amber-500/30'
-                : 'bg-amber-600 hover:bg-amber-700 text-white border-transparent shadow-sm'
-            }`}
-          >
-            <Crown className="h-5 w-5" />
-            {planState.hasAnyAccess ? 'Demo: Simulasi Terkunci' : 'Demo: Aktifkan Trial 3 Hari'}
-          </Button>
-        )}
       </div>
 
       {/* Active Memberships / Trial Status Strip */}
@@ -542,36 +573,72 @@ export default function DashboardPage() {
 
           {/* Progress Materi Belajar Card */}
           <Card className="bg-card border-border shadow-sm overflow-hidden relative">
-            <CardHeader className="pb-3 border-b border-border/60 bg-muted/5 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
-              <div className="space-y-1">
-                <div className="flex items-center gap-2.5 flex-wrap">
-                  <div className="p-2 rounded-xl bg-indigo-500/10 text-indigo-600 dark:text-indigo-400">
-                    <BookOpen className="h-5 w-5" />
+            <CardHeader className="pb-3 border-b border-border/60 bg-muted/5 space-y-3">
+              <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
+                <div className="space-y-1">
+                  <div className="flex items-center gap-2.5 flex-wrap">
+                    <div className="p-2 rounded-xl bg-indigo-500/10 text-indigo-600 dark:text-indigo-400">
+                      <BookOpen className="h-5 w-5" />
+                    </div>
+                    <CardTitle className="text-base font-bold text-foreground">
+                      {activeProgressProgram
+                        ? `Progress Materi — ${activeProgressProgram.name}`
+                        : isPremium
+                          ? 'Progress Materi — Paket Aktif Anda'
+                          : 'Progress Materi Belajar'}
+                    </CardTitle>
                   </div>
-                  <CardTitle className="text-base font-bold text-foreground">
-                    Progress Materi Belajar SKD
-                  </CardTitle>
+                  <CardDescription>
+                    {activeProgressProgram
+                      ? `Pantau ketuntasan modul pembelajaran dan kuis evaluasi pada paket ${activeProgressProgram.name}.`
+                      : 'Pantau ketuntasan modul pembelajaran sesuai paket keanggotaan yang aktif.'}
+                  </CardDescription>
                 </div>
-                <CardDescription>
-                  Pantau ketuntasan modul pembelajaran dan kuis evaluasi TWK, TIU, dan TKP.
-                </CardDescription>
+                <Link href="/materi">
+                  <Button variant="outline" size="sm" className="font-bold text-xs border-border gap-1.5 h-9">
+                    Buka Modul Belajar <ChevronRight className="h-4 w-4" />
+                  </Button>
+                </Link>
               </div>
-              <Link href="/materi">
-                <Button variant="outline" size="sm" className="font-bold text-xs border-border gap-1.5 h-9">
-                  Buka Modul Belajar <ChevronRight className="h-4 w-4" />
-                </Button>
-              </Link>
+
+              {isPremium && accessiblePrograms.length > 1 && (
+                <div className="flex flex-wrap gap-1.5 pt-1">
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant={effectiveProgressScope === 'ALL' ? 'default' : 'outline'}
+                    onClick={() => setSelectedProgressProgramId('ALL')}
+                    className="h-7 px-3 rounded-lg text-[11px] font-bold"
+                  >
+                    Semua Aktif
+                  </Button>
+                  {accessiblePrograms.map((prog) => (
+                    <Button
+                      key={prog.id}
+                      type="button"
+                      size="sm"
+                      variant={effectiveProgressScope === prog.id ? 'default' : 'outline'}
+                      onClick={() => setSelectedProgressProgramId(prog.id)}
+                      className="h-7 px-3 rounded-lg text-[11px] font-bold"
+                    >
+                      {prog.name}
+                    </Button>
+                  ))}
+                </div>
+              )}
             </CardHeader>
 
             <div className="relative">
-              {/* Card Content - Blurred if Free Account */}
+              {/* Card Content - Blurred if Locked Account */}
               <CardContent className={`p-6 space-y-6 transition-all duration-300 ${
                 !isPremium ? 'filter blur-[7px] select-none pointer-events-none opacity-40 grayscale-[20%]' : ''
               }`}>
                 {/* Overall Progress Bar */}
                 <div className="p-4 rounded-2xl bg-muted/30 border border-border/80 space-y-3">
                   <div className="flex justify-between items-center text-xs sm:text-sm font-bold">
-                    <span className="text-foreground">Total Ketuntasan Seluruh Materi</span>
+                    <span className="text-foreground">
+                      {activeProgressProgram ? `Total Ketuntasan ${activeProgressProgram.name}` : 'Total Ketuntasan Paket Aktif'}
+                    </span>
                     <span className="text-indigo-600 dark:text-indigo-400 font-extrabold text-sm sm:text-base">
                       {isPremium ? `${completedMaterialsCount} / ${totalMaterials} Modul (${overallMaterialPercent}%)` : '18 / 30 Modul (60%)'}
                     </span>
@@ -584,58 +651,36 @@ export default function DashboardPage() {
                   </div>
                 </div>
 
-                {/* Category Breakdown (TWK, TIU, TKP) */}
-                <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
-                  {/* TWK Progress */}
-                  <div className="p-4 rounded-xl border border-rose-500/20 bg-rose-500/[0.03] space-y-2">
-                    <div className="flex justify-between items-center text-xs">
-                      <span className="font-extrabold text-rose-600 dark:text-rose-400 uppercase tracking-wider flex items-center gap-1">
-                        <Flag className="h-3.5 w-3.5" /> TWK
-                      </span>
-                      <span className="font-bold text-foreground">{isPremium ? `${twkCompleted}/${twkMaterials.length} (${twkPercent}%)` : '6/10 (60%)'}</span>
-                    </div>
-                    <div className="h-2 bg-muted rounded-full overflow-hidden">
-                      <div 
-                        className="h-full bg-rose-500 rounded-full transition-all duration-500" 
-                        style={{ width: isPremium ? `${twkPercent}%` : '60%' }} 
-                      />
-                    </div>
-                    <p className="text-[11px] text-muted-foreground">Wawasan Kebangsaan</p>
-                  </div>
-
-                  {/* TIU Progress */}
-                  <div className="p-4 rounded-xl border border-indigo-500/20 bg-indigo-500/[0.03] space-y-2">
-                    <div className="flex justify-between items-center text-xs">
-                      <span className="font-extrabold text-indigo-600 dark:text-indigo-400 uppercase tracking-wider flex items-center gap-1">
-                        <Brain className="h-3.5 w-3.5" /> TIU
-                      </span>
-                      <span className="font-bold text-foreground">{isPremium ? `${tiuCompleted}/${tiuMaterials.length} (${tiuPercent}%)` : '7/10 (70%)'}</span>
-                    </div>
-                    <div className="h-2 bg-muted rounded-full overflow-hidden">
-                      <div 
-                        className="h-full bg-indigo-500 rounded-full transition-all duration-500" 
-                        style={{ width: isPremium ? `${tiuPercent}%` : '70%' }} 
-                      />
-                    </div>
-                    <p className="text-[11px] text-muted-foreground">Inteligensia Umum</p>
-                  </div>
-
-                  {/* TKP Progress */}
-                  <div className="p-4 rounded-xl border border-emerald-500/20 bg-emerald-500/[0.03] space-y-2">
-                    <div className="flex justify-between items-center text-xs">
-                      <span className="font-extrabold text-emerald-600 dark:text-emerald-400 uppercase tracking-wider flex items-center gap-1">
-                        <HeartHandshake className="h-3.5 w-3.5" /> TKP
-                      </span>
-                      <span className="font-bold text-foreground">{isPremium ? `${tkpCompleted}/${tkpMaterials.length} (${tkpPercent}%)` : '5/10 (50%)'}</span>
-                    </div>
-                    <div className="h-2 bg-muted rounded-full overflow-hidden">
-                      <div 
-                        className="h-full bg-emerald-500 rounded-full transition-all duration-500" 
-                        style={{ width: isPremium ? `${tkpPercent}%` : '50%' }} 
-                      />
-                    </div>
-                    <p className="text-[11px] text-muted-foreground">Karakteristik Pribadi</p>
-                  </div>
+                {/* Dynamic Category Breakdown */}
+                <div className={`grid grid-cols-1 gap-4 ${
+                  progressCategoryCards.length >= 3
+                    ? 'sm:grid-cols-3'
+                    : progressCategoryCards.length === 2
+                      ? 'sm:grid-cols-2'
+                      : 'sm:grid-cols-1'
+                }`}>
+                  {progressCategoryCards.map((cat) => {
+                    const IconComp = cat.style.icon;
+                    return (
+                      <div key={cat.code} className={`p-4 rounded-xl border space-y-2 ${cat.style.border}`}>
+                        <div className="flex justify-between items-center text-xs">
+                          <span className={`font-extrabold uppercase tracking-wider flex items-center gap-1 ${cat.style.text}`}>
+                            <IconComp className="h-3.5 w-3.5" /> {cat.code}
+                          </span>
+                          <span className="font-bold text-foreground">
+                            {isPremium ? `${cat.completed}/${cat.total} (${cat.percent}%)` : '6/10 (60%)'}
+                          </span>
+                        </div>
+                        <div className="h-2 bg-muted rounded-full overflow-hidden">
+                          <div
+                            className={`h-full rounded-full transition-all duration-500 ${cat.style.bar}`}
+                            style={{ width: isPremium ? `${cat.percent}%` : '60%' }}
+                          />
+                        </div>
+                        <p className="text-[11px] text-muted-foreground">{cat.subtitle}</p>
+                      </div>
+                    );
+                  })}
                 </div>
               </CardContent>
 

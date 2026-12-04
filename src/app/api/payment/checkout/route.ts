@@ -7,6 +7,7 @@ import {
   extractActiveGroupTypes,
   incrementVoucherUsage,
   resolveAccountPlanState,
+  type MembershipWithPlanPrograms,
 } from '@/lib/membership';
 import {
   createDuitkuInquirySignature,
@@ -95,7 +96,7 @@ export async function POST(req: NextRequest) {
       .eq('user_id', user.id);
 
     if (!umError && userMemberships) {
-      const typedMemberships = userMemberships as unknown as Parameters<typeof resolveAccountPlanState>[0]['allMemberships'];
+      const typedMemberships = userMemberships as unknown as MembershipWithPlanPrograms[];
       const planState = resolveAccountPlanState({
         allMemberships: typedMemberships,
         trialEndsAt: profile.trial_ends_at || null,

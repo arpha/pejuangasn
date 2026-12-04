@@ -256,30 +256,6 @@ export default function ProfilePage() {
     }
   };
 
-  const togglePremiumDemo = async () => {
-    if (!profile) return;
-    const isCurrentlyTrialOrPro = planState.hasAnyAccess;
-    const newStatus = isCurrentlyTrialOrPro ? 'EXPIRED' : 'TRIAL';
-    const newTrialEndsAt = newStatus === 'TRIAL' ? new Date(Date.now() + 3 * 86400000).toISOString() : null;
-
-    setProfile({
-      ...profile,
-      subscription_status: newStatus,
-      trial_ends_at: newTrialEndsAt,
-    });
-
-    toast.success(
-      newStatus === 'TRIAL'
-        ? 'Simulasi: Trial 3 Hari diaktifkan!'
-        : 'Simulasi: Status diubah menjadi EXPIRED (Terkunci)!'
-    );
-
-    await supabase
-      .from('profiles')
-      .update({ subscription_status: newStatus, trial_ends_at: newTrialEndsAt })
-      .eq('id', profile.id);
-  };
-
   const [paymentType, setPaymentType] = useState<'bank_transfer' | 'qris'>('bank_transfer');
   const [selectedBank, setSelectedBank] = useState<'bca' | 'bni' | 'bri'>('bca');
   const [isProcessingCheckout, setIsProcessingCheckout] = useState(false);
@@ -1501,19 +1477,6 @@ export default function ProfilePage() {
                         </p>
                       </div>
                     </div>
-                    {profile?.role === 'admin' && (
-                      <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4 pt-2">
-                        <p className="text-xs text-muted-foreground leading-relaxed max-w-md">
-                          *Tombol admin untuk uji coba berpindah status Trial/Terkunci.
-                        </p>
-                        <Button
-                          onClick={togglePremiumDemo}
-                          className="font-bold bg-amber-500 hover:bg-amber-600 text-slate-950 px-6 h-11 rounded-xl shadow-sm shrink-0 transition-all duration-200"
-                        >
-                          Simulasi: {planState.hasAnyAccess ? 'Set EXPIRED' : 'Set TRIAL 3 Hari'}
-                        </Button>
-                      </div>
-                    )}
 
                     {activeMemberships.length > 0 && (
                       <div className="pt-4 border-t border-border/60 space-y-3">

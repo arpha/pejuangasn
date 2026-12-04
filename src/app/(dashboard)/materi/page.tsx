@@ -58,8 +58,15 @@ export default function MaterialsPage() {
   const [searchQuery, setSearchQuery] = useState<string>('');
   const searchParams = useSearchParams();
   const { profile } = useAuthStore();
-  const { programs, categoriesByProgram, canAccessProgram } = useProgramAccess();
-  const isPremium = canAccessProgram(selectedProgramId === 'ALL' ? programs[0]?.id : selectedProgramId);
+  const { programs, categoriesByProgram, canAccessProgram, hasAnyAccess } = useProgramAccess();
+  const isPremium =
+    selectedProgramId === 'ALL'
+      ? hasAnyAccess
+      : canAccessProgram(selectedProgramId);
+  const activeProgram =
+    selectedProgramId === 'ALL'
+      ? null
+      : programs.find((p) => p.id === selectedProgramId) || null;
 
   useEffect(() => {
     const categoryParam = searchParams.get('category');
@@ -127,13 +134,31 @@ export default function MaterialsPage() {
     return matchesTab && matchesSearch;
   });
 
-  // Calculate statistics
-  const twkCount = programMaterials.filter(m => m.category === 'TWK').length;
-  const tiuCount = programMaterials.filter(m => m.category === 'TIU').length;
-  const tkpCount = programMaterials.filter(m => m.category === 'TKP').length;
+  // Calculate dynamic statistics scoped to active tab or active packages
+  const progressScopeMaterials =
+    selectedProgramId !== 'ALL'
+      ? programMaterials
+      : hasAnyAccess
+        ? materials.filter((m) => canAccessProgram(m.program_id || programs[0]?.id))
+        : materials;
 
-  const completedCount = progressList.filter(p => p.is_completed).length;
-  const totalProgressPercent = materials.length > 0 ? Math.round((completedCount / materials.length) * 100) : 0;
+  const progressScopeIds = new Set(progressScopeMaterials.map((m) => m.id));
+  const completedCount = progressList.filter(
+    (p) => p.is_completed && progressScopeIds.has(p.material_id)
+  ).length;
+  const totalProgressPercent =
+    progressScopeMaterials.length > 0
+      ? Math.round((completedCount / progressScopeMaterials.length) * 100)
+      : 0;
+
+  const categoryCounts = Array.from(
+    programMaterials.reduce((map, mat) => {
+      if (mat.category) {
+        map.set(mat.category, (map.get(mat.category) || 0) + 1);
+      }
+      return map;
+    }, new Map<string, number>())
+  );
 
   const categoryStyles = {
     TWK: {
@@ -171,27 +196,39 @@ export default function MaterialsPage() {
           </p>
         </div>
 
-        {/* Small stats badges */}
+        {/* Small stats badges (dinamis mengikuti tab program aktif) */}
         <div className="flex gap-3 text-xs font-bold flex-wrap">
-          {twkCount > 0 && (
-            <div className="px-3.5 py-2 border border-border bg-card rounded-xl flex items-center gap-1.5 shadow-sm">
-              <Flag className="h-3.5 w-3.5 text-rose-500" />
-              <span>{twkCount} TWK</span>
-            </div>
-          )}
-          {tiuCount > 0 && (
-            <div className="px-3.5 py-2 border border-border bg-card rounded-xl flex items-center gap-1.5 shadow-sm">
-              <Brain className="h-3.5 w-3.5 text-indigo-500" />
-              <span>{tiuCount} TIU</span>
-            </div>
-          )}
-          {tkpCount > 0 && (
-            <div className="px-3.5 py-2 border border-border bg-card rounded-xl flex items-center gap-1.5 shadow-sm">
-              <HeartHandshake className="h-3.5 w-3.5 text-emerald-500" />
-              <span>{tkpCount} TKP</span>
-            </div>
-          )}
-          {twkCount === 0 && tiuCount === 0 && tkpCount === 0 && (
+          {categoryCounts.length > 0 ? (
+            categoryCounts.map(([catCode, count]) => {
+              const IconComp =
+                catCode === 'TWK'
+                  ? Flag
+                  : catCode === 'TIU'
+                    ? Brain
+                    : catCode === 'TKP'
+                      ? HeartHandshake
+                      : BookOpen;
+              const iconColor =
+                catCode === 'TWK'
+                  ? 'text-rose-500'
+                  : catCode === 'TIU'
+                    ? 'text-indigo-500'
+                    : catCode === 'TKP'
+                      ? 'text-emerald-500'
+                      : 'text-amber-500';
+              return (
+                <div
+                  key={catCode}
+                  className="px-3.5 py-2 border border-border bg-card rounded-xl flex items-center gap-1.5 shadow-sm"
+                >
+                  <IconComp className={`h-3.5 w-3.5 ${iconColor}`} />
+                  <span>
+                    {count} {catCode}
+                  </span>
+                </div>
+              );
+            })
+          ) : (
             <div className="px-3.5 py-2 border border-border bg-card rounded-xl flex items-center gap-1.5 shadow-sm">
               <BookOpen className="h-3.5 w-3.5 text-indigo-500" />
               <span>{programMaterials.length} Modul</span>
@@ -241,15 +278,23 @@ export default function MaterialsPage() {
             <div className="space-y-1.5">
               <h4 className="text-sm font-extrabold text-foreground flex items-center gap-2">
                 <BookMarked className="h-4.5 w-4.5 text-indigo-600 dark:text-indigo-400" />
-                Progress Belajar Anda
+                {activeProgram
+                  ? `Progress Belajar — ${activeProgram.name}`
+                  : hasAnyAccess
+                    ? 'Progress Belajar — Paket Aktif Anda'
+                    : 'Progress Belajar Anda'}
               </h4>
               <p className="text-xs text-muted-foreground font-medium">
-                Selesaikan seluruh modul belajar dan uji pemahaman Anda dengan kuis untuk hasil maksimal.
+                {activeProgram
+                  ? `Pantau penyelesaian modul dan kuis evaluasi khusus program ${activeProgram.name}.`
+                  : 'Menampilkan progres belajar dari seluruh paket yang sedang aktif pada akun Anda.'}
               </p>
             </div>
             <div className="w-full md:w-80 space-y-2">
               <div className="flex justify-between items-center text-xs font-bold">
-                <span className="text-muted-foreground">{completedCount} dari {materials.length} Modul Dibaca</span>
+                <span className="text-muted-foreground">
+                  {completedCount} dari {progressScopeMaterials.length} Modul Dibaca
+                </span>
                 <span className="text-indigo-600 dark:text-indigo-400">{totalProgressPercent}%</span>
               </div>
               <div className="h-2.5 bg-muted border border-border/80 rounded-full overflow-hidden">
