@@ -23,6 +23,8 @@ export interface PricingCalculationResult {
   isMemberPriceApplied: boolean;
 }
 
+export type AccountPlanTier = 'PRO' | 'TRIAL' | 'EXPIRED';
+
 /**
  * Checks whether a user membership record is currently active and not expired.
  */
@@ -32,12 +34,22 @@ export function isMembershipCurrentlyActive(membership: Pick<UserMembership, 'st
   return new Date(membership.expires_at).getTime() > Date.now();
 }
 
+/**
+ * Checks whether the 3-day account trial window is currently active.
+ */
+export function isTrialCurrentlyActive(trialEndsAt?: string | null): boolean {
+  if (!trialEndsAt) return false;
+  return new Date(trialEndsAt).getTime() > Date.now();
+}
+
 export interface MembershipWithPlanPrograms {
+  id?: string;
   status: 'ACTIVE' | 'EXPIRED' | 'CANCELLED';
   expires_at: string | null;
   plan_id: string;
   membership_plans?: {
     id: string;
+    name?: string;
     scope_type?: 'SELECTED_PROGRAMS' | 'GROUP_ALL_SKB' | 'ALL_PROGRAMS';
     membership_plan_programs?: Array<{
       program_id: string;
@@ -46,14 +58,67 @@ export interface MembershipWithPlanPrograms {
   } | null;
 }
 
+export interface AccountPlanState<T extends Pick<UserMembership, 'status' | 'expires_at'> = MembershipWithPlanPrograms> {
+  tier: AccountPlanTier;
+  isTrialActive: boolean;
+  trialEndsAt: string | null;
+  trialDaysRemaining: number;
+  hasMembershipHistory: boolean;
+  hasProMembership: boolean;
+  hasAnyAccess: boolean;
+  activeMemberships: T[];
+  expiredMemberships: T[];
+}
+
 /**
- * Extracts active program group types (e.g. SKD, SKB, PPPK) from valid memberships and legacy status.
+ * Resolves the authoritative plan state (PRO vs TRIAL vs EXPIRED) from user_memberships and trial window.
+ */
+export function resolveAccountPlanState<T extends Pick<UserMembership, 'status' | 'expires_at'>>(params: {
+  allMemberships: T[];
+  trialEndsAt?: string | null;
+  legacySubscriptionStatus?: string | null;
+}): AccountPlanState<T> {
+  const { allMemberships, trialEndsAt = null, legacySubscriptionStatus } = params;
+  const activeMemberships = allMemberships.filter((m) =>
+    isMembershipCurrentlyActive({ status: m.status, expires_at: m.expires_at })
+  );
+  const expiredMemberships = allMemberships.filter(
+    (m) => !isMembershipCurrentlyActive({ status: m.status, expires_at: m.expires_at })
+  );
+
+  const hasMembershipHistory = allMemberships.length > 0;
+  const isTrialActive = isTrialCurrentlyActive(trialEndsAt);
+  const trialMsRemaining = isTrialActive && trialEndsAt ? new Date(trialEndsAt).getTime() - Date.now() : 0;
+  const trialDaysRemaining = isTrialActive ? Math.max(1, Math.ceil(trialMsRemaining / 86400000)) : 0;
+
+  const hasLegacyManualPro =
+    !hasMembershipHistory && (legacySubscriptionStatus === 'PRO' || legacySubscriptionStatus === 'PREMIUM');
+
+  const hasProMembership = activeMemberships.length > 0 || hasLegacyManualPro;
+  const tier: AccountPlanTier = hasProMembership ? 'PRO' : isTrialActive ? 'TRIAL' : 'EXPIRED';
+
+  return {
+    tier,
+    isTrialActive,
+    trialEndsAt,
+    trialDaysRemaining,
+    hasMembershipHistory,
+    hasProMembership,
+    hasAnyAccess: hasProMembership || isTrialActive,
+    activeMemberships,
+    expiredMemberships,
+  };
+}
+
+/**
+ * Extracts active program group types (e.g. SKD, SKB, PPPK) from valid paid PRO memberships.
  */
 export function extractActiveGroupTypes(params: {
   activeMemberships: MembershipWithPlanPrograms[];
   legacySubscriptionStatus?: string | null;
+  hasMembershipHistory?: boolean;
 }): string[] {
-  const { activeMemberships, legacySubscriptionStatus } = params;
+  const { activeMemberships, legacySubscriptionStatus, hasMembershipHistory } = params;
   const groupSet = new Set<string>();
 
   for (const membership of activeMemberships) {
@@ -80,8 +145,8 @@ export function extractActiveGroupTypes(params: {
     }
   }
 
-  // Backward compatibility: legacy PREMIUM accounts or demo toggle count as active SKD members
-  if (legacySubscriptionStatus === 'PREMIUM') {
+  // Only fallback to legacy status when user has no user_memberships records
+  if (!hasMembershipHistory && (legacySubscriptionStatus === 'PRO' || legacySubscriptionStatus === 'PREMIUM')) {
     groupSet.add('SKD');
   }
 
@@ -89,17 +154,35 @@ export function extractActiveGroupTypes(params: {
 }
 
 /**
- * Determines whether a user has active paid access to a given program.
+ * Determines whether a user currently has access to a given program:
+ * - Active 3-day TRIAL grants full access across all programs
+ * - Otherwise, only active PRO plans covering the target program grant access
  */
 export function hasProgramAccess(params: {
   programId?: string | null;
   programCode?: string | null;
   programGroupType?: string | null;
   activeMemberships: MembershipWithPlanPrograms[];
+  trialEndsAt?: string | null;
   legacySubscriptionStatus?: string | null;
+  hasMembershipHistory?: boolean;
 }): boolean {
-  const { programId, programCode, programGroupType, activeMemberships, legacySubscriptionStatus } = params;
+  const {
+    programId,
+    programCode,
+    programGroupType,
+    activeMemberships,
+    trialEndsAt,
+    legacySubscriptionStatus,
+    hasMembershipHistory,
+  } = params;
 
+  // 1. 3-day All-Access Trial
+  if (isTrialCurrentlyActive(trialEndsAt)) {
+    return true;
+  }
+
+  // 2. Active paid PRO memberships scoped to bought plans
   const valid = activeMemberships.filter((m) =>
     isMembershipCurrentlyActive({ status: m.status, expires_at: m.expires_at })
   );
@@ -114,9 +197,13 @@ export function hasProgramAccess(params: {
     }
   }
 
-  // Backward compatibility: legacy PREMIUM accounts or demo toggle cover SKD/unassigned items
+  // 3. Legacy manual PRO/PREMIUM accounts without user_memberships history
   const isSkdOrUnassigned = !programId || programCode === 'SKD' || programGroupType === 'SKD';
-  if (isSkdOrUnassigned && legacySubscriptionStatus === 'PREMIUM') {
+  if (
+    !hasMembershipHistory &&
+    isSkdOrUnassigned &&
+    (legacySubscriptionStatus === 'PRO' || legacySubscriptionStatus === 'PREMIUM')
+  ) {
     return true;
   }
 
@@ -270,10 +357,10 @@ async function grantOrExtendMembership(
     }
   }
 
-  // Keep profiles.subscription_status synced for backward-compatible UI badges
+  // Keep profiles.subscription_status synced as PRO for active membership badges
   const { error: profileSyncError } = await supabaseAdmin
     .from('profiles')
-    .update({ subscription_status: 'PREMIUM' })
+    .update({ subscription_status: 'PRO' })
     .eq('id', userId);
 
   if (profileSyncError) {
@@ -417,7 +504,7 @@ export async function activateTransactionFulfillment(params: {
   // Legacy upgrade fallback (transactions created before plan_id existed)
   const { error: updateProfileError } = await supabaseAdmin
     .from('profiles')
-    .update({ subscription_status: 'PREMIUM' })
+    .update({ subscription_status: 'PRO' })
     .eq('id', transaction.user_id);
 
   if (updateProfileError) {

@@ -47,7 +47,13 @@ export default function LoginPage() {
         throw new Error('Gagal mendapatkan informasi user');
       }
 
-      // 2. Fetch User Profile from DB
+      // 2. Sync expiry status (safe if migration not yet applied) and Fetch User Profile from DB
+      try {
+        await supabase.rpc('sync_user_membership_status', { p_user_id: authData.user.id });
+      } catch {
+        // Fallback silently if RPC does not exist yet
+      }
+
       const { data: profileData, error: profileError } = await supabase
         .from('profiles')
         .select('*')
@@ -64,7 +70,8 @@ export default function LoginPage() {
         email: authData.user.email || '',
         full_name: profileData?.full_name || authData.user.user_metadata?.full_name || authData.user.email || '',
         role: (profileData?.role || 'user') as 'user' | 'admin',
-        subscription_status: (profileData?.subscription_status || 'FREE') as 'FREE' | 'PREMIUM',
+        subscription_status: (profileData?.subscription_status || 'EXPIRED') as 'TRIAL' | 'PRO' | 'EXPIRED' | 'FREE' | 'PREMIUM',
+        trial_ends_at: profileData?.trial_ends_at ?? null,
         created_at: profileData?.created_at || new Date().toISOString(),
         whatsapp: authData.user.user_metadata?.whatsapp || '',
       };

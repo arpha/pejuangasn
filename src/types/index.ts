@@ -1,7 +1,8 @@
 export type CategoryType = string;
 export const SKD_CATEGORIES = ['TWK', 'TIU', 'TKP'] as const;
 export type RoleType = 'user' | 'admin';
-export type SubscriptionType = 'FREE' | 'PREMIUM';
+export type SubscriptionType = 'TRIAL' | 'PRO' | 'EXPIRED' | 'FREE' | 'PREMIUM';
+export type ContentTierType = 'FREE' | 'PREMIUM';
 export type AttemptStatusType = 'IN_PROGRESS' | 'COMPLETED' | 'KELUAR';
 export type DifficultyType = 'MUDAH' | 'SEDANG' | 'SULIT';
 export type TryoutCategoryType = 'MANDIRI' | 'KELOMPOK';
@@ -58,6 +59,7 @@ export interface UserProfile {
   full_name: string;
   role: RoleType;
   subscription_status: SubscriptionType;
+  trial_ends_at?: string | null;
   created_at: string;
   whatsapp?: string;
   address?: string;
@@ -81,7 +83,7 @@ export interface Package {
   id: string;
   title: string;
   description: string | null;
-  type: SubscriptionType;
+  type: ContentTierType;
   category?: TryoutCategoryType;
   program_id?: string | null;
   scoring_mode?: ScoringModeType;
@@ -130,7 +132,7 @@ export interface Question {
   option_e_image_url?: string | null;
   explanation_image_url?: string | null;
   difficulty?: DifficultyType;
-  type?: SubscriptionType;
+  type?: ContentTierType;
   material_id?: string | null;
   created_at: string;
   order_index?: number; // Junction info

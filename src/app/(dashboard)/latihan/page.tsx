@@ -18,12 +18,13 @@ import {
   ChevronLeft,
   Crown,
   Sparkles,
-  ArrowRight
+  ArrowRight,
+  Lock
 } from 'lucide-react';
 import Link from 'next/link';
 import { toast } from 'sonner';
 
-import { useSearchParams } from 'next/navigation';
+import { useRouter, useSearchParams } from 'next/navigation';
 import { supabase } from '@/lib/supabase';
 import { useAuthStore } from '@/store/useAuthStore';
 import { useProgramAccess } from '@/hooks/useProgramAccess';
@@ -36,8 +37,9 @@ import MathText from '@/components/MathText';
 import { useStudyTracker } from '@/hooks/useStudyTracker';
 
 export default function LatihanSoalPage() {
+  const router = useRouter();
   const { profile } = useAuthStore();
-  const { programs, categoriesByProgram, canAccessProgram } = useProgramAccess();
+  const { programs, categoriesByProgram, canAccessProgram, isLoading: isLoadingAccess } = useProgramAccess();
   const [selectedProgramId, setSelectedProgramId] = useState<string>('');
   const [selectedCategory, setSelectedCategory] = useState<string | null>(null);
   const [selectedSubCategory, setSelectedSubCategory] = useState<string | null>(null);
@@ -152,10 +154,9 @@ export default function LatihanSoalPage() {
         }
       }
 
-      // Enforce FREE questions limit & EASY difficulty for non-member users of this program
+      // Strictly require active Trial or Pro plan covering this program
       if (!hasProgramAccess) {
-        query = query.eq('type', 'FREE');
-        query = query.eq('difficulty', 'MUDAH');
+        return [];
       }
 
       const { data, error } = await query.limit(150);
@@ -207,6 +208,11 @@ export default function LatihanSoalPage() {
   };
 
   const handleStartLatihan = (category: string, subCategory: string | null = null) => {
+    if (!hasProgramAccess) {
+      toast.error(`Akses latihan ${activeProgram?.name || 'program ini'} terkunci. Silakan aktifkan paket Pro.`);
+      router.push('/profil?tab=paket');
+      return;
+    }
     setIsDrillMode(false);
     setSelectedCategory(category);
     setSelectedSubCategory(subCategory);
@@ -220,6 +226,11 @@ export default function LatihanSoalPage() {
   };
 
   const handleStartDrill = () => {
+    if (!hasProgramAccess) {
+      toast.error(`Akses Drill Mode ${activeProgram?.name || 'program ini'} terkunci. Silakan aktifkan paket Pro.`);
+      router.push('/profil?tab=paket');
+      return;
+    }
     if (drillCategories.length === 0) {
       toast.error('Harap pilih minimal 1 kategori utama.');
       return;
@@ -428,6 +439,29 @@ export default function LatihanSoalPage() {
         </div>
 
         <Tabs value={activeTab} onValueChange={setActiveTab} className="w-full space-y-6">
+          {!isLoadingAccess && !hasProgramAccess && (
+            <div className="bg-amber-500/10 border border-amber-500/25 rounded-2xl p-4 sm:p-5 flex flex-col md:flex-row items-start md:items-center justify-between gap-4 text-xs text-amber-800 dark:text-amber-300">
+              <div className="flex items-start gap-3 flex-1">
+                <div className="p-2.5 rounded-xl bg-amber-500/20 text-amber-600 dark:text-amber-400 shrink-0">
+                  <Lock className="h-5 w-5" />
+                </div>
+                <div className="space-y-1">
+                  <p className="font-extrabold uppercase tracking-wider text-[10px] text-amber-600 dark:text-amber-400">
+                    Akses Latihan Soal Terkunci ({activeProgram?.name || 'Program'})
+                  </p>
+                  <p className="leading-relaxed font-medium">
+                    Masa Trial 3 hari Anda telah berakhir atau program <strong>{activeProgram?.name || 'ini'}</strong> belum termasuk dalam paket <strong>Pro</strong> aktif Anda. Upgrade ke paket Pro yang sesuai untuk membuka seluruh latihan soal dan Drill Mode.
+                  </p>
+                </div>
+              </div>
+              <Link href="/profil?tab=paket" className="w-full md:w-auto shrink-0">
+                <Button className="w-full md:w-auto bg-amber-500 hover:bg-amber-600 text-slate-950 font-bold h-10 px-5 rounded-xl shadow-sm text-xs flex items-center justify-center gap-1.5">
+                  <Crown className="h-4 w-4" /> Buka Paket Pro <ArrowRight className="h-4 w-4" />
+                </Button>
+              </Link>
+            </div>
+          )}
+
           <TabsList className="bg-transparent border-0 p-0 w-full sm:w-auto flex flex-wrap sm:flex-nowrap gap-3 h-14">
             <TabsTrigger value="kategori" className="border border-border bg-card rounded-xl font-bold px-6 py-2.5 text-sm sm:text-base transition-all data-active:bg-indigo-600 data-active:text-white data-active:border-indigo-600 dark:data-active:bg-indigo-600 dark:data-active:text-white dark:data-active:border-indigo-600 shadow-sm">Kategori Utama</TabsTrigger>
             <TabsTrigger value="subtopik" className="border border-border bg-card rounded-xl font-bold px-6 py-2.5 text-sm sm:text-base transition-all data-active:bg-indigo-600 data-active:text-white data-active:border-indigo-600 dark:data-active:bg-indigo-600 dark:data-active:text-white dark:data-active:border-indigo-600 shadow-sm">Sub-Topik Kisi-Kisi</TabsTrigger>
@@ -451,8 +485,8 @@ export default function LatihanSoalPage() {
                     </div>
                   </CardHeader>
                   <CardFooter className="p-6">
-                    <Button onClick={() => handleStartLatihan('TWK')} className="w-full bg-rose-600 hover:bg-rose-700 text-white font-bold h-11 rounded-xl shadow-md flex items-center justify-center gap-2 transition-all duration-300">
-                      Mulai Latihan <ChevronRight className="h-4 w-4" />
+                    <Button onClick={() => handleStartLatihan('TWK')} className={`w-full font-bold h-11 rounded-xl shadow-md flex items-center justify-center gap-2 transition-all duration-300 ${!hasProgramAccess ? 'bg-amber-500 hover:bg-amber-600 text-slate-950' : 'bg-rose-600 hover:bg-rose-700 text-white'}`}>
+                      {!hasProgramAccess ? <><Lock className="h-4 w-4" /> Terkunci (Pro)</> : <>Mulai Latihan <ChevronRight className="h-4 w-4" /></>}
                     </Button>
                   </CardFooter>
                 </Card>
@@ -469,8 +503,8 @@ export default function LatihanSoalPage() {
                     </div>
                   </CardHeader>
                   <CardFooter className="p-6">
-                    <Button onClick={() => handleStartLatihan('TIU')} className="w-full bg-indigo-600 hover:bg-indigo-700 text-white font-bold h-11 rounded-xl shadow-md flex items-center justify-center gap-2 transition-all duration-300">
-                      Mulai Latihan <ChevronRight className="h-4 w-4" />
+                    <Button onClick={() => handleStartLatihan('TIU')} className={`w-full font-bold h-11 rounded-xl shadow-md flex items-center justify-center gap-2 transition-all duration-300 ${!hasProgramAccess ? 'bg-amber-500 hover:bg-amber-600 text-slate-950' : 'bg-indigo-600 hover:bg-indigo-700 text-white'}`}>
+                      {!hasProgramAccess ? <><Lock className="h-4 w-4" /> Terkunci (Pro)</> : <>Mulai Latihan <ChevronRight className="h-4 w-4" /></>}
                     </Button>
                   </CardFooter>
                 </Card>
@@ -487,8 +521,8 @@ export default function LatihanSoalPage() {
                     </div>
                   </CardHeader>
                   <CardFooter className="p-6">
-                    <Button onClick={() => handleStartLatihan('TKP')} className="w-full bg-emerald-600 hover:bg-emerald-700 text-white font-bold h-11 rounded-xl shadow-md flex items-center justify-center gap-2 transition-all duration-300">
-                      Mulai Latihan <ChevronRight className="h-4 w-4" />
+                    <Button onClick={() => handleStartLatihan('TKP')} className={`w-full font-bold h-11 rounded-xl shadow-md flex items-center justify-center gap-2 transition-all duration-300 ${!hasProgramAccess ? 'bg-amber-500 hover:bg-amber-600 text-slate-950' : 'bg-emerald-600 hover:bg-emerald-700 text-white'}`}>
+                      {!hasProgramAccess ? <><Lock className="h-4 w-4" /> Terkunci (Pro)</> : <>Mulai Latihan <ChevronRight className="h-4 w-4" /></>}
                     </Button>
                   </CardFooter>
                 </Card>
@@ -506,8 +540,8 @@ export default function LatihanSoalPage() {
                     </div>
                   </CardHeader>
                   <CardFooter className="p-6">
-                    <Button onClick={() => handleStartLatihan(cat.code)} className="w-full bg-indigo-600 hover:bg-indigo-700 text-white font-bold h-11 rounded-xl shadow-md flex items-center justify-center gap-2 transition-all duration-300">
-                      Mulai Latihan <ChevronRight className="h-4 w-4" />
+                    <Button onClick={() => handleStartLatihan(cat.code)} className={`w-full font-bold h-11 rounded-xl shadow-md flex items-center justify-center gap-2 transition-all duration-300 ${!hasProgramAccess ? 'bg-amber-500 hover:bg-amber-600 text-slate-950' : 'bg-indigo-600 hover:bg-indigo-700 text-white'}`}>
+                      {!hasProgramAccess ? <><Lock className="h-4 w-4" /> Terkunci (Pro)</> : <>Mulai Latihan <ChevronRight className="h-4 w-4" /></>}
                     </Button>
                   </CardFooter>
                 </Card>
@@ -605,16 +639,16 @@ export default function LatihanSoalPage() {
                       </div>
                       <div className="space-y-1">
                         <p className="font-extrabold uppercase tracking-wider text-[10px] text-amber-600 dark:text-amber-400 flex items-center gap-1.5">
-                          Akses Latihan Terbatas (Akun Free)
+                          Drill Mode Terkunci
                         </p>
                         <p className="leading-relaxed font-medium">
-                          Pada akun <strong>Free</strong>, Anda hanya dapat mengakses soal-soal latihan bertipe <strong>Free</strong> dengan tingkat kesulitan <strong>MUDAH</strong>. Upgrade ke status <strong>Premium</strong> untuk membuka seluruh tingkat kesulitan (Sedang & Sulit) serta bank soal eksklusif.
+                          Latihan Drill kustom hanya tersedia selama masa <strong>Trial 3 Hari</strong> atau untuk pemilik paket <strong>Pro</strong> pada program <strong>{activeProgram?.name || 'ini'}</strong>.
                         </p>
                       </div>
                     </div>
-                    <Link href="/profil" className="w-full md:w-auto shrink-0">
+                    <Link href="/profil?tab=paket" className="w-full md:w-auto shrink-0">
                       <Button className="w-full md:w-auto bg-amber-500 hover:bg-amber-600 text-slate-950 font-bold h-10 px-5 rounded-xl shadow-sm text-xs flex items-center justify-center gap-1.5 transition-all">
-                        <Sparkles className="h-4 w-4" /> Lihat Paket & Keanggotaan <ArrowRight className="h-4 w-4" />
+                        <Sparkles className="h-4 w-4" /> Buka Paket Pro <ArrowRight className="h-4 w-4" />
                       </Button>
                     </Link>
                   </div>
@@ -742,26 +776,20 @@ export default function LatihanSoalPage() {
                       <Label className="text-[10px] font-bold text-muted-foreground uppercase tracking-wider">3. Tingkat Kesulitan</Label>
                       {!hasProgramAccess && (
                         <span className="text-[9px] font-extrabold text-amber-600 dark:text-amber-400 bg-amber-500/10 px-1.5 py-0.5 rounded border border-amber-500/20">
-                          Free: Khusus MUDAH 🔒
+                          Terkunci (Pro) 🔒
                         </span>
                       )}
                     </div>
                     <select 
-                      value={!hasProgramAccess ? 'MUDAH' : drillDifficulty}
+                      value={drillDifficulty}
                       onChange={(e) => setDrillDifficulty(e.target.value as any)}
                       disabled={!hasProgramAccess}
                       className="w-full h-11 rounded-xl border border-border bg-card px-3 py-2 text-xs outline-none focus:ring-1 focus:ring-indigo-500 text-foreground cursor-pointer font-bold disabled:opacity-75 disabled:cursor-not-allowed"
                     >
-                      {!hasProgramAccess ? (
-                        <option value="MUDAH">MUDAH (Khusus Akun Free)</option>
-                      ) : (
-                        <>
-                          <option value="ALL">Semua Kesulitan</option>
-                          <option value="MUDAH">MUDAH</option>
-                          <option value="SEDANG">SEDANG</option>
-                          <option value="SULIT">SULIT</option>
-                        </>
-                      )}
+                      <option value="ALL">Semua Kesulitan</option>
+                      <option value="MUDAH">MUDAH</option>
+                      <option value="SEDANG">SEDANG</option>
+                      <option value="SULIT">SULIT</option>
                     </select>
                   </div>
 
@@ -799,8 +827,23 @@ export default function LatihanSoalPage() {
                 </div>
               </CardContent>
               <CardFooter className="p-6 pt-4 border-t border-border/60 bg-muted/5 flex justify-end">
-                <Button onClick={handleStartDrill} className="bg-indigo-600 hover:bg-indigo-700 text-white font-bold h-11 px-8 rounded-xl shadow-md flex items-center justify-center gap-2">
-                  Mulai Drill Mandiri <ChevronRight className="h-4.5 w-4.5" />
+                <Button
+                  onClick={handleStartDrill}
+                  className={
+                    !hasProgramAccess
+                      ? 'bg-amber-500 hover:bg-amber-600 text-slate-950 font-bold h-11 px-8 rounded-xl shadow-md flex items-center justify-center gap-2'
+                      : 'bg-indigo-600 hover:bg-indigo-700 text-white font-bold h-11 px-8 rounded-xl shadow-md flex items-center justify-center gap-2'
+                  }
+                >
+                  {!hasProgramAccess ? (
+                    <>
+                      <Lock className="h-4 w-4" /> Buka Paket Pro
+                    </>
+                  ) : (
+                    <>
+                      Mulai Drill Mandiri <ChevronRight className="h-4.5 w-4.5" />
+                    </>
+                  )}
                 </Button>
               </CardFooter>
             </Card>

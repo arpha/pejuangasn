@@ -6,7 +6,7 @@ import {
   calculatePlanCheckoutPricing,
   extractActiveGroupTypes,
   incrementVoucherUsage,
-  isMembershipCurrentlyActive,
+  resolveAccountPlanState,
 } from '@/lib/membership';
 import {
   createDuitkuInquirySignature,
@@ -77,30 +77,41 @@ export async function POST(req: NextRequest) {
     let resolvedPlan: MembershipPlan | null = null;
     let isLegacyFallback = false;
 
-    // Fetch user's active memberships (safe if table not migrated yet)
+    // Sync expired Trial / Pro state before pricing checkout
+    try {
+      await supabaseAdmin.rpc('sync_user_membership_status', { p_user_id: user.id });
+    } catch {
+      // Safe fallback if migration has not been executed yet
+    }
+
+    // Fetch all user memberships to accurately determine active paid PRO status & member discounts
     let activePlanIds: string[] = [];
-    let activeGroupTypes: string[] = profile.subscription_status === 'PREMIUM' ? ['SKD'] : [];
-    let hasActiveMembership = profile.subscription_status === 'PREMIUM';
+    let activeGroupTypes: string[] = [];
+    let hasActiveMembership = false;
 
     const { data: userMemberships, error: umError } = await supabaseAdmin
       .from('user_memberships')
       .select('id, plan_id, status, expires_at, membership_plans(id, scope_type, membership_plan_programs(program_id, programs(group_type)))')
-      .eq('user_id', user.id)
-      .eq('status', 'ACTIVE');
+      .eq('user_id', user.id);
 
     if (!umError && userMemberships) {
-      const validMemberships = userMemberships.filter((m) =>
-        isMembershipCurrentlyActive({ status: m.status, expires_at: m.expires_at })
-      );
-      activePlanIds = validMemberships.map((m) => m.plan_id);
-      if (validMemberships.length > 0) {
-        hasActiveMembership = true;
-      }
-
-      activeGroupTypes = extractActiveGroupTypes({
-        activeMemberships: validMemberships as unknown as Parameters<typeof extractActiveGroupTypes>[0]['activeMemberships'],
+      const typedMemberships = userMemberships as unknown as Parameters<typeof resolveAccountPlanState>[0]['allMemberships'];
+      const planState = resolveAccountPlanState({
+        allMemberships: typedMemberships,
+        trialEndsAt: profile.trial_ends_at || null,
         legacySubscriptionStatus: profile.subscription_status,
       });
+
+      hasActiveMembership = planState.hasProMembership;
+      activePlanIds = planState.activeMemberships.map((m) => m.plan_id);
+      activeGroupTypes = extractActiveGroupTypes({
+        activeMemberships: planState.activeMemberships,
+        legacySubscriptionStatus: profile.subscription_status,
+        hasMembershipHistory: planState.hasMembershipHistory,
+      });
+    } else if (profile.subscription_status === 'PRO' || profile.subscription_status === 'PREMIUM') {
+      hasActiveMembership = true;
+      activeGroupTypes = ['SKD'];
     }
 
     // 4. Resolve target product: Tryout Package Ticket vs Membership Plan
@@ -155,8 +166,8 @@ export async function POST(req: NextRequest) {
         transactionTitle = `Keanggotaan: ${resolvedPlan.name}`;
       } else {
         isLegacyFallback = true;
-        if (profile.subscription_status === 'PREMIUM') {
-          return NextResponse.json({ error: 'User is already a PREMIUM subscriber' }, { status: 400 });
+        if (hasActiveMembership) {
+          return NextResponse.json({ error: 'Anda sudah memiliki paket Pro aktif' }, { status: 400 });
         }
       }
     }

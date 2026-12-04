@@ -104,7 +104,7 @@ export default function MaterialDetailPage() {
   const router = useRouter();
   const slug = params.slug as string;
   const { profile } = useAuthStore();
-  const { canAccessProgram } = useProgramAccess();
+  const { canAccessProgram, isLoading: isLoadingAccess } = useProgramAccess();
 
   // Quiz States
   const [showQuiz, setShowQuiz] = useState(false);
@@ -169,7 +169,7 @@ export default function MaterialDetailPage() {
   const loadQuizQuestions = async () => {
     if (!activeMaterial) return;
     if (!isPremium) {
-      toast.error('Kuis evaluasi modul hanya dapat diakses oleh member Premium.');
+      toast.error('Kuis evaluasi modul hanya dapat diakses pada masa Trial atau paket Pro terkait.');
       router.push('/profil?tab=paket');
       return;
     }
@@ -314,7 +314,7 @@ export default function MaterialDetailPage() {
 
   const handleMarkAsRead = async () => {
     if (!isPremium) {
-      toast.error('Kuis evaluasi modul hanya dapat diakses oleh member Premium.');
+      toast.error('Kuis evaluasi modul hanya dapat diakses pada masa Trial atau paket Pro terkait.');
       router.push('/profil?tab=paket');
       return;
     }
@@ -389,7 +389,7 @@ export default function MaterialDetailPage() {
     setQuizFinished(false);
   };
 
-  const isLoading = isMatLoading || isProgLoading;
+  const isLoading = isMatLoading || isProgLoading || isLoadingAccess;
 
   if (isLoading) {
     return (
@@ -476,12 +476,38 @@ export default function MaterialDetailPage() {
             </div>
           </div>
 
-          {/* Content Card */}
-          <Card className="bg-card border-border overflow-hidden shadow-sm mt-6 rounded-2xl">
-            <CardContent className="p-6 sm:p-10 text-foreground leading-relaxed">
-              <MarkdownRenderer text={activeMaterial.content} className="space-y-6" />
-            </CardContent>
-          </Card>
+          {/* Content Card (Locked when Trial expired & user has not bought Pro plan for this program) */}
+          {!isPremium ? (
+            <Card className="bg-card border-amber-500/30 overflow-hidden shadow-md mt-6 rounded-2xl">
+              <CardContent className="p-8 sm:p-12 text-center space-y-4">
+                <div className="mx-auto w-14 h-14 rounded-2xl bg-amber-500/15 text-amber-600 dark:text-amber-400 border border-amber-500/25 flex items-center justify-center">
+                  <Lock className="h-7 w-7" />
+                </div>
+                <div className="space-y-1.5 max-w-lg mx-auto">
+                  <h3 className="text-xl font-black text-foreground">Konten Materi Terkunci</h3>
+                  <p className="text-sm text-muted-foreground leading-relaxed">
+                    Masa Trial 3 hari Anda telah berakhir atau program materi ini belum termasuk dalam paket Pro yang Anda miliki. Aktifkan paket Pro yang sesuai untuk membaca modul lengkap dan mengerjakan kuis evaluasi.
+                  </p>
+                </div>
+                <div className="pt-2 flex flex-wrap justify-center gap-3">
+                  <Link href="/profil?tab=paket">
+                    <Button className="bg-amber-500 hover:bg-amber-600 text-slate-950 font-black h-11 px-6 rounded-xl shadow-sm">
+                      <Crown className="h-4 w-4 mr-2" /> Upgrade ke Pro
+                    </Button>
+                  </Link>
+                  <Button variant="outline" onClick={() => router.push('/materi')} className="h-11 px-5 rounded-xl font-bold">
+                    Kembali ke Daftar Materi
+                  </Button>
+                </div>
+              </CardContent>
+            </Card>
+          ) : (
+            <Card className="bg-card border-border overflow-hidden shadow-sm mt-6 rounded-2xl">
+              <CardContent className="p-6 sm:p-10 text-foreground leading-relaxed">
+                <MarkdownRenderer text={activeMaterial.content} className="space-y-6" />
+              </CardContent>
+            </Card>
+          )}
 
           {/* Progress Action Bottom Tray */}
           {profile?.id && (

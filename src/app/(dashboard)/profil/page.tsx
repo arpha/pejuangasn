@@ -35,6 +35,7 @@ import {
   calculatePlanCheckoutPricing,
   extractActiveGroupTypes,
   isMembershipCurrentlyActive,
+  resolveAccountPlanState,
 } from '@/lib/membership';
 import {
   BANK_OPTIONS,
@@ -257,18 +258,25 @@ export default function ProfilePage() {
 
   const togglePremiumDemo = async () => {
     if (!profile) return;
-    const newStatus = profile.subscription_status === 'FREE' ? 'PREMIUM' : 'FREE';
+    const isCurrentlyTrialOrPro = planState.hasAnyAccess;
+    const newStatus = isCurrentlyTrialOrPro ? 'EXPIRED' : 'TRIAL';
+    const newTrialEndsAt = newStatus === 'TRIAL' ? new Date(Date.now() + 3 * 86400000).toISOString() : null;
 
     setProfile({
       ...profile,
       subscription_status: newStatus,
+      trial_ends_at: newTrialEndsAt,
     });
 
-    toast.success(`Akun diubah menjadi ${newStatus}!`);
+    toast.success(
+      newStatus === 'TRIAL'
+        ? 'Simulasi: Trial 3 Hari diaktifkan!'
+        : 'Simulasi: Status diubah menjadi EXPIRED (Terkunci)!'
+    );
 
     await supabase
       .from('profiles')
-      .update({ subscription_status: newStatus })
+      .update({ subscription_status: newStatus, trial_ends_at: newTrialEndsAt })
       .eq('id', profile.id);
   };
 
@@ -354,15 +362,21 @@ export default function ProfilePage() {
     enabled: !!profile?.id && activeTab === 'paket',
   });
 
-  const activeMemberships = myMemberships.filter((m) =>
-    isMembershipCurrentlyActive({ status: m.status, expires_at: m.expires_at })
-  );
+  const planState = resolveAccountPlanState({
+    allMemberships: myMemberships,
+    trialEndsAt: profile?.trial_ends_at || null,
+    legacySubscriptionStatus: profile?.subscription_status || null,
+  });
+  const activeMemberships = planState.activeMemberships;
+  const expiredMemberships = planState.expiredMemberships;
   const activePlanIds = activeMemberships.map((m) => m.plan_id);
   const activeGroupTypes = extractActiveGroupTypes({
     activeMemberships,
     legacySubscriptionStatus: profile?.subscription_status,
+    hasMembershipHistory: planState.hasMembershipHistory,
   });
-  const hasAnyActiveMembership = activeMemberships.length > 0 || profile?.subscription_status === 'PREMIUM';
+  // Member discounts only apply to users with active paid PRO plans (not Trial or Expired)
+  const hasAnyActiveMembership = planState.hasProMembership;
 
   useEffect(() => {
     if (!selectedPlanId && membershipPlans.length > 0) {
@@ -1420,9 +1434,11 @@ export default function ProfilePage() {
             ) : (
               <>
                 <Card className={`overflow-hidden relative border rounded-2xl shadow-sm transition-all duration-300 ${
-                  profile?.subscription_status === 'PREMIUM'
+                  planState.tier === 'PRO'
                     ? 'bg-gradient-to-br from-amber-500/[0.04] via-card to-yellow-500/[0.01] border-amber-500/20 shadow-[0_0_25px_rgba(245,158,11,0.03)]'
-                    : 'bg-card border-border'
+                    : planState.tier === 'TRIAL'
+                      ? 'bg-gradient-to-br from-indigo-500/[0.04] via-card to-transparent border-indigo-500/20'
+                      : 'bg-card border-border'
                 }`}>
                   <div className="absolute top-0 right-0 h-32 w-32 bg-gradient-to-br from-amber-500/10 to-indigo-500/5 rounded-bl-full pointer-events-none" />
                   <CardHeader className="p-6 sm:p-8">
@@ -1433,52 +1449,75 @@ export default function ProfilePage() {
                         </CardTitle>
                         <CardDescription className="text-sm">Status lisensi akun KelasKuy Anda saat ini.</CardDescription>
                       </div>
-                      {profile?.subscription_status === 'PREMIUM' && (
-                        <span className="shrink-0 px-3 py-1 text-[10px] tracking-wider font-extrabold text-amber-600 bg-amber-500/10 border border-amber-500/20 rounded-full uppercase animate-pulse">
-                          PREMIUM AKTIF
+                      {planState.tier === 'PRO' ? (
+                        <span className="shrink-0 px-3 py-1 text-[10px] tracking-wider font-extrabold text-amber-600 bg-amber-500/10 border border-amber-500/20 rounded-full uppercase">
+                          PRO AKTIF
+                        </span>
+                      ) : planState.tier === 'TRIAL' ? (
+                        <span className="shrink-0 px-3 py-1 text-[10px] tracking-wider font-extrabold text-indigo-600 bg-indigo-500/10 border border-indigo-500/20 rounded-full uppercase animate-pulse">
+                          TRIAL • {planState.trialDaysRemaining} HARI LAGI
+                        </span>
+                      ) : (
+                        <span className="shrink-0 px-3 py-1 text-[10px] tracking-wider font-extrabold text-rose-600 bg-rose-500/10 border border-rose-500/20 rounded-full uppercase">
+                          TERKUNCI (NON-PRO)
                         </span>
                       )}
                     </div>
                   </CardHeader>
                   <CardContent className="px-6 sm:px-8 pb-8 pt-0 space-y-5">
                     <div className={`flex flex-col sm:flex-row items-start sm:items-center gap-4 p-5 border rounded-2xl ${
-                      profile?.subscription_status === 'PREMIUM'
+                      planState.tier === 'PRO'
                         ? 'border-amber-500/15 bg-amber-500/[0.03]'
-                        : 'border-border bg-muted/20'
+                        : planState.tier === 'TRIAL'
+                          ? 'border-indigo-500/20 bg-indigo-500/[0.04]'
+                          : 'border-border bg-muted/20'
                     }`}>
                       <div className={`h-12 w-12 rounded-xl flex items-center justify-center shrink-0 border ${
-                        profile?.subscription_status === 'PREMIUM' 
-                          ? 'bg-amber-500/10 text-amber-500 border-amber-500/20' 
-                          : 'bg-muted text-muted-foreground border-border'
+                        planState.tier === 'PRO'
+                          ? 'bg-amber-500/10 text-amber-500 border-amber-500/20'
+                          : planState.tier === 'TRIAL'
+                            ? 'bg-indigo-500/10 text-indigo-500 border-indigo-500/20'
+                            : 'bg-muted text-muted-foreground border-border'
                       }`}>
                         <Crown className="h-6 w-6" />
                       </div>
                       <div className="space-y-0.5">
                         <h4 className="font-extrabold text-lg text-foreground">
-                          Layanan Akun: {profile?.subscription_status}
+                          Layanan Akun:{' '}
+                          {planState.tier === 'PRO'
+                            ? 'PRO'
+                            : planState.tier === 'TRIAL'
+                              ? `TRIAL (${planState.trialDaysRemaining} Hari Tersisa)`
+                              : 'NON-PRO / MASA AKTIF HABIS'}
                         </h4>
                         <p className="text-xs text-muted-foreground leading-relaxed">
-                          {profile?.subscription_status === 'PREMIUM' 
-                            ? 'Selamat! Anda memiliki akses penuh tanpa batas ke seluruh modul materi premium dan seluruh tryout CAT acak mandiri.' 
-                            : 'Akses gratis terbatas. Aktifkan lisensi Premium untuk mendapatkan akses penuh ke bank soal materi dan tryout lengkap.'}
+                          {planState.tier === 'PRO'
+                            ? 'Paket Pro Anda aktif untuk program sesuai paket yang dibeli. Program lain yang belum dibeli tetap terkunci hingga Anda berlangganan.'
+                            : planState.tier === 'TRIAL'
+                              ? `Masa Trial 3 hari Anda aktif hingga ${planState.trialEndsAt ? new Date(planState.trialEndsAt).toLocaleDateString('id-ID', { day: 'numeric', month: 'long', year: 'numeric', hour: '2-digit', minute: '2-digit' }) : '3 hari'}. Seluruh materi, latihan, dan tryout terbuka selama Trial.`
+                              : expiredMemberships.length > 0
+                                ? 'Masa langganan paket Pro Anda telah berakhir sehingga akses konten kembali terkunci. Perpanjang atau pilih paket Pro di bawah untuk membuka akses kembali.'
+                                : 'Masa Trial 3 hari Anda telah berakhir sehingga seluruh konten terkunci. Pilih dan aktifkan paket Pro sesuai kebutuhan Anda di bawah ini.'}
                         </p>
                       </div>
                     </div>
-                    <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4 pt-2">
-                      <p className="text-xs text-muted-foreground leading-relaxed max-w-md">
-                        *Gunakan tombol simulasi di samping jika Anda ingin mencoba berpindah status keanggotaan untuk keperluan uji coba fitur.
-                      </p>
-                      <Button 
-                        onClick={togglePremiumDemo} 
-                        className="font-bold bg-amber-500 hover:bg-amber-600 text-slate-950 px-6 h-11 rounded-xl shadow-sm shrink-0 transition-all duration-200"
-                      >
-                        Simulasi: {profile?.subscription_status === 'PREMIUM' ? 'FREE' : 'PREMIUM'}
-                      </Button>
-                    </div>
+                    {profile?.role === 'admin' && (
+                      <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4 pt-2">
+                        <p className="text-xs text-muted-foreground leading-relaxed max-w-md">
+                          *Tombol admin untuk uji coba berpindah status Trial/Terkunci.
+                        </p>
+                        <Button
+                          onClick={togglePremiumDemo}
+                          className="font-bold bg-amber-500 hover:bg-amber-600 text-slate-950 px-6 h-11 rounded-xl shadow-sm shrink-0 transition-all duration-200"
+                        >
+                          Simulasi: {planState.hasAnyAccess ? 'Set EXPIRED' : 'Set TRIAL 3 Hari'}
+                        </Button>
+                      </div>
+                    )}
 
                     {activeMemberships.length > 0 && (
                       <div className="pt-4 border-t border-border/60 space-y-3">
-                        <p className="text-xs font-bold text-muted-foreground uppercase tracking-wider">Paket Keanggotaan Aktif Anda</p>
+                        <p className="text-xs font-bold text-muted-foreground uppercase tracking-wider">Paket Pro Aktif Anda</p>
                         <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                           {activeMemberships.map((um) => {
                             const planName = um.membership_plans?.name || 'Paket Keanggotaan';
@@ -1497,6 +1536,37 @@ export default function ProfilePage() {
                                   variant="outline"
                                   onClick={() => setSelectedPlanId(um.plan_id)}
                                   className="shrink-0 text-xs font-bold border-amber-500/30 text-amber-600 dark:text-amber-400 hover:bg-amber-500/10"
+                                >
+                                  Perpanjang
+                                </Button>
+                              </div>
+                            );
+                          })}
+                        </div>
+                      </div>
+                    )}
+
+                    {expiredMemberships.length > 0 && (
+                      <div className="pt-4 border-t border-border/60 space-y-3">
+                        <p className="text-xs font-bold text-rose-500 uppercase tracking-wider">Paket Telah Berakhir</p>
+                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                          {expiredMemberships.map((um) => {
+                            const planName = um.membership_plans?.name || 'Paket Keanggotaan';
+                            const expiredLabel = um.expires_at
+                              ? `Berakhir ${new Date(um.expires_at).toLocaleDateString('id-ID', { day: 'numeric', month: 'short', year: 'numeric' })}`
+                              : 'Tidak Aktif';
+                            return (
+                              <div key={um.id} className="p-4 rounded-xl border border-rose-500/20 bg-rose-500/[0.04] flex items-center justify-between gap-3">
+                                <div className="min-w-0">
+                                  <p className="font-bold text-sm text-foreground truncate">{planName}</p>
+                                  <p className="text-xs text-rose-500/90 mt-0.5">{expiredLabel}</p>
+                                </div>
+                                <Button
+                                  type="button"
+                                  size="sm"
+                                  variant="outline"
+                                  onClick={() => setSelectedPlanId(um.plan_id)}
+                                  className="shrink-0 text-xs font-bold border-rose-500/30 text-rose-600 dark:text-rose-400 hover:bg-rose-500/10"
                                 >
                                   Perpanjang
                                 </Button>

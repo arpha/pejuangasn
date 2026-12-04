@@ -26,7 +26,7 @@ import {
 import { toast } from 'sonner';
 
 import { supabase } from '@/lib/supabase';
-import { isMembershipCurrentlyActive } from '@/lib/membership';
+import { resolveAccountPlanState } from '@/lib/membership';
 import { useAuthStore } from '@/store/useAuthStore';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
@@ -35,8 +35,8 @@ import { ExamAttempt, Material, UserMaterialProgress, StudyLog, UserMembership }
 export default function DashboardPage() {
   const { profile, setProfile } = useAuthStore();
 
-  // Fetch user's active memberships
-  const { data: myMemberships = [] } = useQuery<UserMembership[]>({
+  // Fetch all user memberships (active & expired) to resolve Trial/Pro/Expired state accurately
+  const { data: allMemberships = [] } = useQuery<UserMembership[]>({
     queryKey: ['dashboard-memberships', profile?.id],
     queryFn: async () => {
       if (!profile?.id) return [];
@@ -44,16 +44,22 @@ export default function DashboardPage() {
         .from('user_memberships')
         .select('*, membership_plans(*)')
         .eq('user_id', profile.id)
-        .eq('status', 'ACTIVE');
+        .order('created_at', { ascending: false });
       if (error || !data) return [];
-      return (data as UserMembership[]).filter((m) =>
-        isMembershipCurrentlyActive({ status: m.status, expires_at: m.expires_at })
-      );
+      return data as UserMembership[];
     },
     enabled: !!profile?.id,
   });
 
-  const isPremium = myMemberships.length > 0 || profile?.subscription_status === 'PREMIUM';
+  const planState = resolveAccountPlanState({
+    allMemberships,
+    trialEndsAt: profile?.trial_ends_at || null,
+    legacySubscriptionStatus: profile?.subscription_status || null,
+  });
+
+  const myMemberships = planState.activeMemberships;
+  const expiredMemberships = planState.expiredMemberships;
+  const isPremium = planState.hasAnyAccess;
 
   // Fetch attempt history
   const { data: attempts = [], isLoading } = useQuery<ExamAttempt[]>({
@@ -126,20 +132,25 @@ export default function DashboardPage() {
 
   const togglePremiumMock = async () => {
     if (!profile) return;
-    const newStatus = profile.subscription_status === 'FREE' ? 'PREMIUM' : 'FREE';
-    
-    // Update local store
+    const isCurrentlyUnlocked = planState.tier === 'TRIAL' || planState.tier === 'PRO';
+    const newStatus = isCurrentlyUnlocked ? 'EXPIRED' : 'TRIAL';
+    const newTrialEndsAt = newStatus === 'TRIAL' ? new Date(Date.now() + 3 * 86400000).toISOString() : null;
+
     setProfile({
       ...profile,
       subscription_status: newStatus,
+      trial_ends_at: newTrialEndsAt,
     });
 
-    toast.success(`Akun diubah menjadi ${newStatus}!`);
+    toast.success(
+      newStatus === 'TRIAL'
+        ? 'Simulasi: Trial 3 Hari Aktif!'
+        : 'Simulasi: Status diubah ke EXPIRED (Terkunci)!'
+    );
 
-    // Optionally update in DB if profile exists
     await supabase
       .from('profiles')
-      .update({ subscription_status: newStatus })
+      .update({ subscription_status: newStatus, trial_ends_at: newTrialEndsAt })
       .eq('id', profile.id);
   };
 
@@ -391,26 +402,36 @@ export default function DashboardPage() {
           <p className="text-muted-foreground">Berikut adalah rangkuman performa dan aktivitas belajar ASN Anda.</p>
         </div>
         
-        {/* Upgrade / Simulation Button */}
-        <Button 
-          onClick={togglePremiumMock}
-          className={`font-bold flex items-center gap-2 px-5 py-2.5 rounded-xl shadow-md border transition-all ${
-            profile?.subscription_status === 'PREMIUM'
-              ? 'bg-amber-500/10 hover:bg-amber-500/20 text-amber-600 dark:text-amber-400 border-amber-500/30'
-              : 'bg-amber-600 hover:bg-amber-700 text-white border-transparent shadow-sm'
-          }`}
-        >
-          <Crown className="h-5 w-5" />
-          {profile?.subscription_status === 'PREMIUM' ? 'Demo: Kembalikan Akun FREE' : 'Demo: Aktifkan Premium'}
-        </Button>
+        {/* Admin Simulation Button */}
+        {profile?.role === 'admin' && (
+          <Button
+            onClick={togglePremiumMock}
+            className={`font-bold flex items-center gap-2 px-5 py-2.5 rounded-xl shadow-md border transition-all ${
+              planState.hasAnyAccess
+                ? 'bg-amber-500/10 hover:bg-amber-500/20 text-amber-600 dark:text-amber-400 border-amber-500/30'
+                : 'bg-amber-600 hover:bg-amber-700 text-white border-transparent shadow-sm'
+            }`}
+          >
+            <Crown className="h-5 w-5" />
+            {planState.hasAnyAccess ? 'Demo: Simulasi Terkunci' : 'Demo: Aktifkan Trial 3 Hari'}
+          </Button>
+        )}
       </div>
 
-      {/* Active Memberships Strip */}
+      {/* Active Memberships / Trial Status Strip */}
       <Card className="bg-card border-border shadow-sm rounded-2xl">
         <CardContent className="p-4 sm:p-5 flex flex-col md:flex-row md:items-center justify-between gap-4">
           <div className="space-y-1.5">
             <p className="text-xs font-extrabold uppercase tracking-wider text-muted-foreground flex items-center gap-1.5">
-              <Crown className="h-3.5 w-3.5 text-amber-500" /> Keanggotaan Aktif Anda
+              {planState.tier === 'TRIAL' ? (
+                <>
+                  <Clock className="h-3.5 w-3.5 text-indigo-500" /> Masa Trial 3 Hari Aktif ({planState.trialDaysRemaining} hari tersisa)
+                </>
+              ) : (
+                <>
+                  <Crown className="h-3.5 w-3.5 text-amber-500" /> Status Paket Pro Anda
+                </>
+              )}
             </p>
             {myMemberships.length > 0 ? (
               <div className="flex flex-wrap gap-2">
@@ -419,7 +440,7 @@ export default function DashboardPage() {
                     key={um.id}
                     className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-bold bg-amber-500/10 text-amber-700 dark:text-amber-300 border border-amber-500/25"
                   >
-                    {um.membership_plans?.name || 'Paket Premium'}
+                    {um.membership_plans?.name || 'Paket Pro'}
                     <span className="text-[10px] opacity-80">
                       ({um.expires_at
                         ? `s.d. ${new Date(um.expires_at).toLocaleDateString('id-ID', { day: 'numeric', month: 'short', year: 'numeric' })}`
@@ -428,17 +449,35 @@ export default function DashboardPage() {
                   </span>
                 ))}
               </div>
+            ) : planState.tier === 'TRIAL' ? (
+              <p className="text-sm font-semibold text-foreground">
+                Semua materi, latihan soal, Drill Mode, dan tryout terbuka hingga{' '}
+                <span className="text-indigo-600 dark:text-indigo-400 font-bold">
+                  {planState.trialEndsAt
+                    ? new Date(planState.trialEndsAt).toLocaleDateString('id-ID', {
+                        day: 'numeric',
+                        month: 'short',
+                        year: 'numeric',
+                        hour: '2-digit',
+                        minute: '2-digit',
+                      })
+                    : '3 hari'}
+                </span>
+                . Upgrade ke Pro sebelum masa Trial berakhir agar akses program pilihan Anda tetap terbuka.
+              </p>
+            ) : planState.tier === 'PRO' ? (
+              <p className="text-sm font-semibold text-foreground">Akses Pro Aktif (SKD)</p>
             ) : (
               <p className="text-sm font-semibold text-foreground">
-                {profile?.subscription_status === 'PREMIUM'
-                  ? 'Akses Premium Aktif (SKD)'
-                  : 'Akun Gratis — Upgrade paket untuk membuka penuh materi & tryout SKD/SKB.'}
+                {expiredMemberships.length > 0
+                  ? 'Masa aktif paket Pro Anda telah berakhir. Perpanjang atau pilih paket Pro untuk membuka kembali akses belajar.'
+                  : 'Masa Trial 3 hari telah berakhir dan semua konten terkunci. Upgrade ke paket Pro sesuai kebutuhan Anda.'}
               </p>
             )}
           </div>
           <Link href="/profil?tab=paket" className="shrink-0">
             <Button variant="outline" size="sm" className="font-bold rounded-xl border-amber-500/30 text-amber-600 dark:text-amber-400 hover:bg-amber-500/10">
-              {myMemberships.length > 0 ? 'Kelola / Tambah Paket' : 'Lihat Pilihan Paket'} <ChevronRight className="h-4 w-4 ml-1" />
+              {myMemberships.length > 0 ? 'Kelola / Tambah Paket' : 'Upgrade ke Pro'} <ChevronRight className="h-4 w-4 ml-1" />
             </Button>
           </Link>
         </CardContent>
@@ -610,7 +649,7 @@ export default function DashboardPage() {
                       <Lock className="h-4 w-4 sm:h-5 sm:w-5" />
                     </div>
                     <span className="text-sm sm:text-base font-extrabold uppercase tracking-wider">
-                      Fitur Premium
+                      Terkunci — Upgrade ke Pro
                     </span>
                     <ChevronRight className="h-4 w-4 text-amber-600 dark:text-amber-400 group-hover:translate-x-1 transition-transform duration-300" />
                   </Link>

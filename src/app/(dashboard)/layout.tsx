@@ -17,11 +17,13 @@ import {
   User,
   FileText,
   ChevronLeft,
-  ChevronRight
+  ChevronRight,
+  Clock
 } from 'lucide-react';
 import { toast } from 'sonner';
 
 import { useAuthStore } from '@/store/useAuthStore';
+import { useProgramAccess } from '@/hooks/useProgramAccess';
 import { Button } from '@/components/ui/button';
 import { ThemeToggle } from '@/components/theme-toggle';
 import { Logo, LogoIcon } from '@/components/logo';
@@ -31,6 +33,7 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
   const router = useRouter();
   const pathname = usePathname();
   const { profile, loading, logout, setProfile } = useAuthStore();
+  const { tier, trialDaysRemaining } = useProgramAccess();
   const [isMobileMenuOpen, setIsMobileMenuOpen] = useState(false);
   const [isSidebarCollapsed, setIsSidebarCollapsed] = useState(false);
   const [hasSynced, setHasSynced] = useState(false);
@@ -57,6 +60,12 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
             return;
           }
           if (user) {
+            try {
+              await supabase.rpc('sync_user_membership_status', { p_user_id: user.id });
+            } catch {
+              // Ignore silently if expiry sync RPC has not been migrated yet
+            }
+
             const { data: profileData, error: profileError } = await supabase
               .from('profiles')
               .select('*')
@@ -216,13 +225,17 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
                     <div className="min-w-0 flex-1">
                       <p className="text-sm font-bold text-foreground truncate">{profile.full_name}</p>
                       <div className="flex items-center gap-1 mt-0.5">
-                        {profile.subscription_status === 'PREMIUM' ? (
-                          <span className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded text-[10px] font-bold bg-amber-500/10 text-emerald-600 dark:text-emerald-400 border border-amber-500/20">
-                            <Crown className="h-2.5 w-2.5 text-amber-500" /> PREMIUM
+                        {tier === 'PRO' ? (
+                          <span className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded text-[10px] font-bold bg-amber-500/10 text-amber-600 dark:text-amber-400 border border-amber-500/20">
+                            <Crown className="h-2.5 w-2.5 text-amber-500" /> PRO
+                          </span>
+                        ) : tier === 'TRIAL' ? (
+                          <span className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded text-[10px] font-bold bg-indigo-500/10 text-indigo-600 dark:text-indigo-400 border border-indigo-500/20">
+                            <Clock className="h-2.5 w-2.5" /> TRIAL ({trialDaysRemaining}H)
                           </span>
                         ) : (
                           <span className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded text-[10px] font-medium bg-muted text-muted-foreground border border-border">
-                            FREE
+                            NON-PRO
                           </span>
                         )}
                       </div>

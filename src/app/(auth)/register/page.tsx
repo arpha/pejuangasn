@@ -77,20 +77,22 @@ export default function RegisterPage() {
       }
 
       // 3. Since auth.users is created, the PostgreSQL trigger 'on_auth_user_created'
-      // will automatically insert the record to public.profiles.
+      // will automatically insert the record to public.profiles with 3-day TRIAL.
       // Let's create a temporary client profile so they can enter the dashboard immediately.
+      const trialEndsAt = new Date(Date.now() + 3 * 24 * 60 * 60 * 1000).toISOString();
       const clientProfile = {
         id: authData.user.id,
         email: data.email,
         full_name: data.fullName,
         role: 'user' as const,
-        subscription_status: 'FREE' as const,
+        subscription_status: 'TRIAL' as const,
+        trial_ends_at: trialEndsAt,
         created_at: new Date().toISOString(),
         whatsapp: data.whatsapp,
       };
 
       setProfile(clientProfile);
-      toast.success('Pendaftaran berhasil! Selamat datang di KelasKuy.');
+      toast.success('Pendaftaran berhasil! Masa Trial 3 hari akses penuh telah aktif.');
       router.push('/dashboard');
     } catch (err) {
       const error = err as Error;

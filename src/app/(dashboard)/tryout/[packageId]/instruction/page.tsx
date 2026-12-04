@@ -197,17 +197,8 @@ export default function ExamInstructionPage() {
     const hasProgramAccess = canAccessProgram(examPackage.program_id);
 
     if (examPackage.category !== 'KELOMPOK') {
-      // 1. Limit FREE tryouts to once for non-member users
-      if (examPackage.type === 'FREE' && !hasProgramAccess) {
-        if (packageAttempts.length > 0) {
-          toast.error('Batas pengerjaan gratis telah habis. Silakan upgrade paket untuk mengerjakan tryout ini kembali.');
-          router.push('/tryout');
-          return;
-        }
-      }
-      // 2. Lock PREMIUM tryouts for non-member users
-      if (examPackage.type === 'PREMIUM' && !hasProgramAccess) {
-        toast.error('Ujian ini hanya untuk member paket terkait. Silakan aktifkan paket Anda.');
+      if (!hasProgramAccess) {
+        toast.error('Akses Tryout terkunci. Masa Trial berakhir atau paket Pro program ini belum aktif.');
         router.push('/tryout');
         return;
       }

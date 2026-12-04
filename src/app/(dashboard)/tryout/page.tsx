@@ -163,19 +163,11 @@ export default function TryoutsPage() {
 
   const handleStartExam = (pack: Package) => {
     const hasAccess = canAccessProgram(pack.program_id);
-    // If premium check (only for non-KELOMPOK)
+    // For Mandiri tryouts: strictly require active Trial or Pro plan covering this program
     if (pack.category !== 'KELOMPOK') {
-      if (pack.type === 'PREMIUM' && !hasAccess) {
-        toast.error('Ujian ini hanya untuk member paket terkait. Silakan aktifkan paket di halaman Profil.');
+      if (!hasAccess) {
+        toast.error('Akses Tryout terkunci. Masa Trial berakhir atau Anda belum berlangganan paket Pro untuk program ini.');
         return;
-      }
-      // Limit FREE tryouts to once for non-member users
-      if (pack.type === 'FREE' && !hasAccess) {
-        const hasAttempt = userAttempts.some((a: any) => a.exam_id === pack.id);
-        if (hasAttempt) {
-          toast.error('Batas pengerjaan gratis telah habis. Silakan upgrade paket untuk mengerjakan tryout ini kembali.');
-          return;
-        }
       }
     } else {
       // For KELOMPOK: check enrollment or INCLUDED_IN_MEMBERSHIP
@@ -208,8 +200,7 @@ export default function TryoutsPage() {
     const isKelompok = pack.category === 'KELOMPOK';
     const hasAccess = canAccessProgram(pack.program_id);
     const isEnrolled = enrollments.includes(pack.id) || (isKelompok && pack.group_access_mode === 'INCLUDED_IN_MEMBERSHIP' && hasAccess);
-    const hasAlreadyAttemptedFree = !isKelompok && pack.type === 'FREE' && !hasAccess && userAttempts.some((a: any) => a.exam_id === pack.id);
-    const isLocked = (!isKelompok && pack.type === 'PREMIUM' && !hasAccess) || hasAlreadyAttemptedFree;
+    const isLocked = !isKelompok && !hasAccess;
     const programInfo = pack.program_id ? programsById.get(pack.program_id) : undefined;
 
     const existingAttempt = userAttempts.find((a: any) => a.exam_id === pack.id);
@@ -401,7 +392,7 @@ export default function TryoutsPage() {
           ) : isLocked ? (
             <Link href="/profil?tab=paket" className={isKelompok ? 'flex-1' : 'w-full'}>
               <Button className="w-full bg-orange-600 hover:bg-orange-700 text-white font-bold h-11 flex items-center justify-center gap-2 rounded-xl shadow-md shadow-orange-500/10 transition-all hover:scale-[1.01] active:scale-[0.99]">
-                <Lock className="h-4 w-4" /> {hasAlreadyAttemptedFree ? 'Sudah Dikerjakan (Minta Upgrade)' : 'Terkunci (Premium)'}
+                <Lock className="h-4 w-4" /> Terkunci (Upgrade Pro)
               </Button>
             </Link>
           ) : (

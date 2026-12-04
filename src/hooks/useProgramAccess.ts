@@ -4,7 +4,11 @@ import { useCallback, useMemo } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { supabase } from '@/lib/supabase';
 import { useAuthStore } from '@/store/useAuthStore';
-import { hasProgramAccess, isMembershipCurrentlyActive, type MembershipWithPlanPrograms } from '@/lib/membership';
+import {
+  hasProgramAccess,
+  resolveAccountPlanState,
+  type MembershipWithPlanPrograms,
+} from '@/lib/membership';
 import type { Program, ProgramCategory } from '@/types';
 
 const DEFAULT_SKD_PROGRAM: Program = {
@@ -60,9 +64,8 @@ export function useProgramAccess() {
       if (!profile?.id) return [];
       const { data, error } = await supabase
         .from('user_memberships')
-        .select('status, expires_at, plan_id, membership_plans(id, scope_type, membership_plan_programs(program_id))')
-        .eq('user_id', profile.id)
-        .eq('status', 'ACTIVE');
+        .select('id, status, expires_at, plan_id, membership_plans(id, name, scope_type, membership_plan_programs(program_id))')
+        .eq('user_id', profile.id);
       if (error || !data) return [];
       return data as unknown as MembershipWithPlanPrograms[];
     },
@@ -70,13 +73,27 @@ export function useProgramAccess() {
     staleTime: 30 * 1000,
   });
 
-  const activeMemberships = useMemo(
+  const planState = useMemo(
     () =>
-      userMemberships.filter((m) =>
-        isMembershipCurrentlyActive({ status: m.status, expires_at: m.expires_at })
-      ),
-    [userMemberships]
+      resolveAccountPlanState({
+        allMemberships: userMemberships,
+        trialEndsAt: profile?.trial_ends_at || null,
+        legacySubscriptionStatus: profile?.subscription_status || null,
+      }),
+    [userMemberships, profile?.trial_ends_at, profile?.subscription_status]
   );
+
+  const {
+    tier,
+    isTrialActive,
+    trialEndsAt,
+    trialDaysRemaining,
+    hasMembershipHistory,
+    hasProMembership,
+    hasAnyAccess,
+    activeMemberships,
+    expiredMemberships,
+  } = planState;
 
   const programsById = useMemo(() => {
     const map = new Map<string, Program>();
@@ -102,10 +119,12 @@ export function useProgramAccess() {
         programCode: program?.code || null,
         programGroupType: program?.group_type || null,
         activeMemberships,
+        trialEndsAt,
         legacySubscriptionStatus: profile?.subscription_status || null,
+        hasMembershipHistory,
       });
     },
-    [programsById, activeMemberships, profile?.subscription_status]
+    [programsById, activeMemberships, trialEndsAt, profile?.subscription_status, hasMembershipHistory]
   );
 
   return {
@@ -114,6 +133,14 @@ export function useProgramAccess() {
     categories,
     categoriesByProgram,
     activeMemberships,
+    expiredMemberships,
+    tier,
+    isTrialActive,
+    trialEndsAt,
+    trialDaysRemaining,
+    hasMembershipHistory,
+    hasProMembership,
+    hasAnyAccess,
     canAccessProgram,
     isLoading: isLoadingPrograms || isLoadingCategories || isLoadingMemberships,
   };

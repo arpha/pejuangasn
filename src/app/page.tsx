@@ -77,49 +77,53 @@ export default async function Home() {
     { value: '100%', label: 'Akurat & Real-time', sublabel: 'Analisis Skor & Passing Grade' },
   ];
 
-  const plans = [
+  interface LandingPlanCard {
+    name: string;
+    price: string;
+    originalPrice?: string;
+    discount?: string;
+    period?: string;
+    description: string;
+    features: Array<{ text: string; status: 'checked' | 'locked' }>;
+    cta: string;
+    highlighted: boolean;
+    badge?: string;
+  }
+
+  const plans: LandingPlanCard[] = [
     {
-      name: 'Gratis',
+      name: 'Trial 3 Hari',
       price: 'Rp 0',
-      description: 'Akses dasar untuk mulai belajar dan berlatih tanpa biaya.',
+      period: '/ 3 hari pertama',
+      description: 'Coba seluruh fitur dan konten lengkap selama 3 hari pertama setelah mendaftar.',
       features: [
-        { text: 'Materi belajar lengkap TWK, TIU, TKP', status: 'checked' },
-        { text: 'Quiz interaktif per modul materi', status: 'checked' },
-        { text: 'Tryout Mandiri (Batas maksimal 1x pengerjaan)', status: 'checked' },
-        { text: 'Latihan Soal Mandiri (Hanya soal gratis)', status: 'checked' },
-        { text: 'Papan peringkat tryout mandiri', status: 'checked' },
-        { text: 'Akses Tryout Kelompok Premium', status: 'locked' },
-        { text: 'Pembahasan Soal Lengkap', status: 'locked' },
-        { text: 'Analisis Detail & Rekomendasi Belajar', status: 'locked' },
-        { text: 'Program Afiliasi Komisi Rp 10.000', status: 'locked' },
+        { text: 'Semua materi belajar & kuis evaluasi (3 hari)', status: 'checked' },
+        { text: 'Semua bank soal latihan & Drill Mode (3 hari)', status: 'checked' },
+        { text: 'Tryout CAT Mandiri & analisis skor (3 hari)', status: 'checked' },
+        { text: 'Statistik & rekomendasi belajar dashboard (3 hari)', status: 'checked' },
+        { text: 'Setelah 3 hari, akses terkunci hingga upgrade Pro', status: 'locked' },
       ],
-      cta: 'Daftar Gratis',
+      cta: 'Daftar Trial 3 Hari',
       highlighted: false,
     },
     {
-      name: 'Premium',
-      price: 'Rp 149.000',
-      originalPrice: 'Rp 298.000',
-      discount: '50%',
+      name: 'Pro (SKD / SKB / Bundling)',
+      price: 'Mulai Rp 99.000',
       period: '/ paket',
-      description: 'Akses penuh ke tryout kelompok premium dengan kompetisi nyata.',
+      description: 'Buka akses penuh sesuai paket yang Anda pilih (SKD, SKB per formasi, atau Bundling).',
       features: [
-        { text: 'Materi belajar lengkap TWK, TIU, TKP', status: 'checked' },
-        { text: 'Quiz interaktif per modul materi', status: 'checked' },
-        { text: 'Tryout Mandiri Tanpa Batas (Unlimited Attempt)', status: 'checked' },
-        { text: 'Latihan Soal Kustom (Semua bank soal + Drill Mode)', status: 'checked' },
-        { text: 'Papan peringkat & persaingan ranking nasional', status: 'checked' },
-        { text: 'Akses Tryout Kelompok Premium', status: 'checked' },
-        { text: 'Pembahasan Soal Lengkap', status: 'checked' },
-        { text: 'Analisis Detail & Rekomendasi Belajar', status: 'checked' },
-        { text: 'Program Afiliasi Komisi Rp 10.000', status: 'checked' },
+        { text: 'Akses penuh materi, kuis & drill program yang dibeli', status: 'checked' },
+        { text: 'Tryout CAT Mandiri tanpa batas pada paket aktif', status: 'checked' },
+        { text: 'Pembahasan soal & analisis performa real-time', status: 'checked' },
+        { text: 'Harga khusus member untuk tambah paket lain', status: 'checked' },
+        { text: 'Program Afiliasi & penarikan komisi', status: 'checked' },
       ],
-      cta: 'Beli Paket Premium',
+      cta: 'Upgrade ke Pro',
       highlighted: true,
     },
   ];
 
-  const dynamicPaidPlans = dbPlans.map((p, idx) => {
+  const dynamicPaidPlans: LandingPlanCard[] = dbPlans.map((p, idx) => {
     const discountPct =
       p.original_price && p.original_price > p.price
         ? Math.round(((p.original_price - p.price) / p.original_price) * 100)
@@ -377,7 +381,7 @@ export default async function Home() {
               <span className="text-amber-500 dark:text-amber-400">Cocok untuk Anda</span>
             </h2>
             <p className="text-gray-500 dark:text-slate-400 mt-3 text-sm sm:text-base">
-              Mulai belajar gratis tanpa batas, atau tingkatkan dengan paket Premium untuk akses tryout kelompok.
+              Coba semua fitur gratis lewat Trial 3 hari setelah daftar, lalu lanjutkan dengan paket Pro sesuai kebutuhan formasi Anda.
             </p>
           </div>
 

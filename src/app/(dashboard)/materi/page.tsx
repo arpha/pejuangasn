@@ -271,7 +271,7 @@ export default function MaterialsPage() {
                   <Lock className="h-4 w-4 sm:h-5 sm:w-5" />
                 </div>
                 <span className="text-sm sm:text-base font-extrabold uppercase tracking-wider">
-                  Fitur Premium
+                  Terkunci — Upgrade ke Pro
                 </span>
                 <ChevronRight className="h-4 w-4 text-amber-600 dark:text-amber-400 group-hover:translate-x-1 transition-transform duration-300" />
               </Link>
@@ -339,7 +339,7 @@ export default function MaterialsPage() {
                     <div className="absolute top-4 right-4 flex items-center gap-1.5">
                       {!hasModuleAccess ? (
                         <span className="inline-flex items-center gap-1 bg-amber-500/10 border border-amber-500/25 text-amber-600 dark:text-amber-400 text-[10px] font-black uppercase px-2.5 py-0.5 rounded-full shadow-sm">
-                          <Lock className="h-3 w-3" /> Kuis & Progres Premium
+                          <Lock className="h-3 w-3" /> Terkunci (Pro)
                         </span>
                       ) : isCompleted ? (
                         <>
@@ -388,11 +388,19 @@ export default function MaterialsPage() {
                         <span className="flex items-center gap-1 text-[10px] text-muted-foreground font-semibold">
                           <Clock className="h-3 w-3" /> 5-10 menit membaca
                         </span>
-                        <Link href={`/materi/${material.slug}`}>
-                          <Button className="bg-indigo-600 hover:bg-indigo-700 text-white font-bold h-10 px-5 text-sm flex items-center gap-2 shadow-sm rounded-xl transition-all duration-200">
-                            {isCompleted ? 'Baca Ulang' : 'Mulai Baca'} <ArrowRight className="h-4 w-4" />
-                          </Button>
-                        </Link>
+                        {hasModuleAccess ? (
+                          <Link href={`/materi/${material.slug}`}>
+                            <Button className="bg-indigo-600 hover:bg-indigo-700 text-white font-bold h-10 px-5 text-sm flex items-center gap-2 shadow-sm rounded-xl transition-all duration-200">
+                              {isCompleted ? 'Baca Ulang' : 'Mulai Baca'} <ArrowRight className="h-4 w-4" />
+                            </Button>
+                          </Link>
+                        ) : (
+                          <Link href="/profil?tab=paket">
+                            <Button className="bg-amber-500 hover:bg-amber-600 text-slate-950 font-bold h-10 px-5 text-sm flex items-center gap-2 shadow-sm rounded-xl transition-all duration-200">
+                              <Lock className="h-4 w-4" /> Buka Paket Pro
+                            </Button>
+                          </Link>
+                        )}
                       </div>
                     </CardContent>
                   </Card>
