@@ -22,7 +22,8 @@ import {
   QrCode,
   AlertCircle,
   ArrowLeft,
-  Star
+  Star,
+  History
 } from 'lucide-react';
 import { toast } from 'sonner';
 
@@ -712,19 +713,65 @@ export default function ProfilePage() {
   });
 
   // Fetch per-transaction multi-plan affiliate commissions
-  const { data: affiliateCommissions = [] } = useQuery<any[]>({
+  interface AffiliateCommissionRow {
+    id: string;
+    amount: number;
+    created_at: string;
+    referee_id?: string | null;
+    plan_id?: string | null;
+    profiles?: { full_name?: string | null } | Array<{ full_name?: string | null }> | null;
+    membership_plans?: { name?: string | null } | Array<{ name?: string | null }> | null;
+  }
+
+  const { data: affiliateCommissions = [], isLoading: isLoadingCommissions } = useQuery<AffiliateCommissionRow[]>({
     queryKey: ['my-affiliate-commissions', profile?.id],
     queryFn: async () => {
       if (!profile?.id) return [];
       const { data, error } = await supabase
         .from('affiliate_commissions')
-        .select('id, amount, created_at')
-        .eq('referrer_id', profile.id);
-      if (error) return [];
-      return data || [];
+        .select('id, amount, created_at, referee_id, plan_id, profiles:referee_id(full_name), membership_plans:plan_id(name)')
+        .eq('referrer_id', profile.id)
+        .order('created_at', { ascending: false });
+
+      if (error) {
+        const { data: fallbackData, error: fallbackError } = await supabase
+          .from('affiliate_commissions')
+          .select('id, amount, created_at, referee_id, plan_id')
+          .eq('referrer_id', profile.id)
+          .order('created_at', { ascending: false });
+        if (fallbackError) return [];
+        return (fallbackData || []) as AffiliateCommissionRow[];
+      }
+      return (data || []) as AffiliateCommissionRow[];
     },
     enabled: !!profile?.id && activeTab === 'afiliasi' && !!affiliateAccount,
   });
+
+  const commissionHistory = [
+    ...affiliateCommissions.map((comm) => {
+      const commProfile = Array.isArray(comm.profiles) ? comm.profiles[0] : comm.profiles;
+      const commPlan = Array.isArray(comm.membership_plans) ? comm.membership_plans[0] : comm.membership_plans;
+      const matchedReferral = comm.referee_id
+        ? referralsList.find((ref) => ref.referee_id === comm.referee_id)
+        : null;
+      return {
+        id: `ac-${comm.id}`,
+        title: commPlan?.name ? `Komisi Paket ${commPlan.name}` : 'Komisi Pembelian Paket',
+        refereeName: commProfile?.full_name || matchedReferral?.profiles?.full_name || 'Peserta Rujukan',
+        amount: comm.amount || 0,
+        createdAt: comm.created_at,
+      };
+    }),
+    ...referralsList
+      .filter((ref) => (ref.commission_earned || 0) > 0)
+      .map((ref) => ({
+        id: `ref-${ref.id}`,
+        title: 'Komisi Upgrade Keanggotaan',
+        refereeName: ref.profiles?.full_name || 'Peserta Rujukan',
+        amount: ref.commission_earned || 0,
+        createdAt: ref.updated_at || ref.created_at,
+      })),
+  ].sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime());
 
   const handleGenerateReferralCode = async () => {
     if (!profile) return;
@@ -1832,6 +1879,57 @@ export default function ProfilePage() {
 
                 <Card className="bg-card border-border shadow-sm rounded-2xl overflow-hidden mt-6">
                   <CardHeader className="p-6 sm:p-8">
+                    <CardTitle className="text-xl font-extrabold text-foreground flex items-center gap-2">
+                      <History className="h-5 w-5 text-emerald-500" />
+                      Riwayat Komisi
+                    </CardTitle>
+                    <CardDescription className="text-sm">Catatan komisi yang masuk dari setiap pembelian paket oleh teman rujukan Anda.</CardDescription>
+                  </CardHeader>
+                  <CardContent className="px-6 sm:px-8 pb-8 pt-0">
+                    {isLoadingCommissions || isLoadingReferrals ? (
+                      <div className="flex justify-center py-8">
+                        <Loader2 className="h-8 w-8 animate-spin text-indigo-600" />
+                      </div>
+                    ) : commissionHistory.length === 0 ? (
+                      <div className="text-center py-12 text-muted-foreground bg-muted/15 border border-dashed border-border rounded-2xl p-8 space-y-2">
+                        <DollarSign className="h-10 w-10 mx-auto text-muted-foreground/30" />
+                        <p className="text-sm font-bold text-foreground">Belum ada riwayat komisi</p>
+                        <p className="text-xs text-muted-foreground max-w-xs mx-auto">Komisi akan tercatat di sini setiap kali teman rujukan Anda berhasil membeli paket berlangganan.</p>
+                      </div>
+                    ) : (
+                      <div className="space-y-3.5">
+                        {commissionHistory.map((item) => (
+                          <div key={item.id} className="p-4 sm:p-5 flex items-center justify-between gap-4 text-sm bg-muted/20 border border-border/80 rounded-2xl hover:border-emerald-500/30 transition-all duration-300">
+                            <div className="space-y-1 min-w-0">
+                              <p className="font-extrabold text-foreground truncate">{item.title}</p>
+                              <p className="text-xs text-muted-foreground">
+                                Dari: <span className="font-semibold text-foreground/90">{item.refereeName}</span> •{' '}
+                                {new Date(item.createdAt).toLocaleDateString('id-ID', {
+                                  day: 'numeric',
+                                  month: 'long',
+                                  year: 'numeric',
+                                  hour: '2-digit',
+                                  minute: '2-digit',
+                                })}
+                              </p>
+                            </div>
+                            <div className="text-right shrink-0 space-y-1">
+                              <span className="block font-extrabold text-emerald-600 dark:text-emerald-400 text-base">
+                                +Rp {new Intl.NumberFormat('id-ID').format(item.amount)}
+                              </span>
+                              <span className="inline-block px-2 py-0.5 text-[10px] font-bold rounded-full bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 border border-emerald-500/20">
+                                Masuk Saldo
+                              </span>
+                            </div>
+                          </div>
+                        ))}
+                      </div>
+                    )}
+                  </CardContent>
+                </Card>
+
+                <Card className="bg-card border-border shadow-sm rounded-2xl overflow-hidden mt-6">
+                  <CardHeader className="p-6 sm:p-8">
                     <CardTitle className="text-xl font-extrabold text-foreground">Daftar Pengguna Terdaftar</CardTitle>
                     <CardDescription className="text-sm">Daftar teman rujukan yang mendaftar menggunakan link rujukan Anda.</CardDescription>
                   </CardHeader>
@@ -1848,22 +1946,29 @@ export default function ProfilePage() {
                       </div>
                     ) : (
                       <div className="space-y-3.5">
-                        {referralsList.map((ref) => (
-                          <div key={ref.id} className="p-4 sm:p-5 flex items-center justify-between text-sm bg-muted/20 border border-border/80 rounded-2xl hover:border-indigo-500/30 transition-all duration-300">
-                            <div className="space-y-1">
-                              <p className="font-extrabold text-foreground">{ref.profiles?.full_name || 'Peserta Baru'}</p>
-                              <p className="text-xs text-muted-foreground">
-                                Gabung:{' '}
-                                {new Date(ref.created_at).toLocaleDateString('id-ID', {
-                                  day: 'numeric', month: 'long', year: 'numeric'
-                                })}
-                              </p>
+                        {referralsList.map((ref) => {
+                          const multiPlanCommission = affiliateCommissions
+                            .filter((comm) => comm.referee_id === ref.referee_id)
+                            .reduce((sum, comm) => sum + (comm.amount || 0), 0);
+                          const totalFromReferee = (ref.commission_earned || 0) + multiPlanCommission;
+
+                          return (
+                            <div key={ref.id} className="p-4 sm:p-5 flex items-center justify-between text-sm bg-muted/20 border border-border/80 rounded-2xl hover:border-indigo-500/30 transition-all duration-300">
+                              <div className="space-y-1">
+                                <p className="font-extrabold text-foreground">{ref.profiles?.full_name || 'Peserta Baru'}</p>
+                                <p className="text-xs text-muted-foreground">
+                                  Gabung:{' '}
+                                  {new Date(ref.created_at).toLocaleDateString('id-ID', {
+                                    day: 'numeric', month: 'long', year: 'numeric'
+                                  })}
+                                </p>
+                              </div>
+                              <span className="font-extrabold text-emerald-600 dark:text-emerald-400 text-base">
+                                +Rp {new Intl.NumberFormat('id-ID').format(totalFromReferee)}
+                              </span>
                             </div>
-                            <span className="font-extrabold text-emerald-600 dark:text-emerald-400 text-base">
-                              +Rp {new Intl.NumberFormat('id-ID').format(ref.commission_earned)}
-                            </span>
-                          </div>
-                        ))}
+                          );
+                        })}
                       </div>
                     )}
                   </CardContent>
