@@ -60,6 +60,8 @@ export function createDuitkuGetPaymentMethodSignature(params: {
   return crypto.createHash('sha256').update(raw).digest('hex');
 }
 
+export const DUITKU_QRIS_FALLBACK_ORDER = ['NQ', 'GQ', 'SQ', 'LQ', 'SP'] as const;
+
 /**
  * Maps internal payment choice (bank_transfer + bca/bni/bri or qris) to Duitku paymentMethod codes.
  */
@@ -68,7 +70,7 @@ export function resolveDuitkuPaymentMethod(params: {
   bank?: string;
 }): string {
   if (params.paymentType === 'qris') {
-    return process.env.DUITKU_QRIS_METHOD || 'SP';
+    return process.env.DUITKU_QRIS_METHOD || 'NQ';
   }
 
   switch ((params.bank || '').toLowerCase()) {
@@ -83,4 +85,15 @@ export function resolveDuitkuPaymentMethod(params: {
     default:
       return 'BC';
   }
+}
+
+/**
+ * Returns ordered unique QRIS channel candidates to try in Duitku v2 inquiry.
+ */
+export function getDuitkuQrisCandidates(): string[] {
+  const configured = process.env.DUITKU_QRIS_METHOD?.trim();
+  const list = configured
+    ? [configured, ...DUITKU_QRIS_FALLBACK_ORDER]
+    : [...DUITKU_QRIS_FALLBACK_ORDER];
+  return Array.from(new Set(list));
 }

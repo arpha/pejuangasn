@@ -10,6 +10,7 @@ import {
 import {
   createDuitkuInquirySignature,
   getDuitkuConfig,
+  getDuitkuQrisCandidates,
   resolveDuitkuPaymentMethod,
 } from '@/lib/duitku';
 import type { MembershipPlan, PlanUpgradeDiscount } from '@/types';
@@ -340,7 +341,11 @@ export async function POST(req: NextRequest) {
       });
     }
 
-    const duitkuPaymentMethod = resolveDuitkuPaymentMethod({ paymentType, bank });
+    const methodCandidates =
+      paymentType === 'qris'
+        ? getDuitkuQrisCandidates()
+        : [resolveDuitkuPaymentMethod({ paymentType, bank })];
+
     const signature = createDuitkuInquirySignature({
       merchantCode: duitku.merchantCode,
       merchantOrderId: transactionId,
@@ -372,42 +377,65 @@ export async function POST(req: NextRequest) {
       });
     }
 
-    const duitkuPayload = {
-      merchantCode: duitku.merchantCode,
-      paymentAmount: pricing.totalAmount,
-      paymentMethod: duitkuPaymentMethod,
-      merchantOrderId: transactionId,
-      productDetails: transactionTitle.substring(0, 255),
-      additionalParam: '',
-      merchantUserInfo: (profile.full_name || user.email || 'Peserta').substring(0, 50),
-      customerVaName: (profile.full_name || 'Peserta KelasKuy').substring(0, 20),
-      email: user.email || 'user@kelaskuy.com',
-      phoneNumber: profile.whatsapp || '081234567890',
-      itemDetails: duitkuItems,
-      customerDetail: {
-        firstName: (profile.full_name || 'Peserta').substring(0, 50),
+    let usedPaymentMethod = methodCandidates[0];
+    let duitkuData: {
+      statusCode?: string;
+      statusMessage?: string;
+      Message?: string;
+      vaNumber?: string;
+      qrString?: string;
+      paymentUrl?: string;
+      reference?: string;
+    } = {};
+    let duitkuSucceeded = false;
+
+    for (const candidateMethod of methodCandidates) {
+      usedPaymentMethod = candidateMethod;
+      const duitkuPayload = {
+        merchantCode: duitku.merchantCode,
+        paymentAmount: pricing.totalAmount,
+        paymentMethod: candidateMethod,
+        merchantOrderId: transactionId,
+        productDetails: transactionTitle.substring(0, 255),
+        additionalParam: '',
+        merchantUserInfo: (profile.full_name || user.email || 'Peserta').substring(0, 50),
+        customerVaName: (profile.full_name || 'Peserta KelasKuy').substring(0, 20),
         email: user.email || 'user@kelaskuy.com',
         phoneNumber: profile.whatsapp || '081234567890',
-      },
-      callbackUrl,
-      returnUrl,
-      signature,
-      expiryPeriod: 1440,
-    };
+        itemDetails: duitkuItems,
+        customerDetail: {
+          firstName: (profile.full_name || 'Peserta').substring(0, 50),
+          email: user.email || 'user@kelaskuy.com',
+          phoneNumber: profile.whatsapp || '081234567890',
+        },
+        callbackUrl,
+        returnUrl,
+        signature,
+        expiryPeriod: 1440,
+      };
 
-    const duitkuResponse = await fetch(`${duitku.baseUrl}/v2/inquiry`, {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        Accept: 'application/json',
-      },
-      body: JSON.stringify(duitkuPayload),
-    });
+      const duitkuResponse = await fetch(`${duitku.baseUrl}/v2/inquiry`, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Accept: 'application/json',
+        },
+        body: JSON.stringify(duitkuPayload),
+      });
 
-    const duitkuData = await duitkuResponse.json().catch(() => ({}));
+      const parsed = await duitkuResponse.json().catch(() => ({}));
+      duitkuData = parsed;
 
-    if (!duitkuResponse.ok || (duitkuData.statusCode && duitkuData.statusCode !== '00')) {
-      console.error('Duitku Inquiry API Error:', duitkuData);
+      if (duitkuResponse.ok && (!parsed.statusCode || parsed.statusCode === '00')) {
+        duitkuSucceeded = true;
+        break;
+      }
+
+      console.warn(`Duitku Inquiry attempt failed for method ${candidateMethod}:`, parsed);
+    }
+
+    if (!duitkuSucceeded) {
+      console.error('Duitku Inquiry API Error (all candidates failed):', duitkuData);
       await supabaseAdmin.from('transactions').update({ status: 'FAILED' }).eq('id', transactionId);
       return NextResponse.json(
         { error: duitkuData.statusMessage || duitkuData.Message || 'Gagal membuat transaksi pembayaran dengan Duitku' },
@@ -416,7 +444,7 @@ export async function POST(req: NextRequest) {
     }
 
     let paymentDetail = '';
-    const bankNameStr = paymentType === 'bank_transfer' ? (bank || duitkuPaymentMethod) : '';
+    const bankNameStr = paymentType === 'bank_transfer' ? (bank || usedPaymentMethod) : usedPaymentMethod;
 
     if (paymentType === 'bank_transfer') {
       paymentDetail = duitkuData.vaNumber || duitkuData.paymentUrl || '';
