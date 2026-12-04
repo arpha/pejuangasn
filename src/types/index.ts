@@ -202,6 +202,8 @@ export interface Transaction {
     voucher_discount?: number;
     final_product_price?: number;
     transaction_fee?: number;
+    payment_url?: string;
+    duitku_reference?: string;
   } | null;
   created_at: string;
 }

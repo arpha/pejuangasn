@@ -1,62 +1,81 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { createClient } from '@supabase/supabase-js';
-import crypto from 'crypto';
 import { activateTransactionFulfillment, incrementVoucherUsage } from '@/lib/membership';
+import { getDuitkuConfig, verifyDuitkuCallbackSignature } from '@/lib/duitku';
 
 const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL || '';
 const supabaseServiceKey = process.env.SUPABASE_SERVICE_ROLE_KEY || process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY || '';
 
+async function parseDuitkuCallbackBody(req: NextRequest): Promise<Record<string, string>> {
+  const contentType = req.headers.get('content-type') || '';
+
+  if (contentType.includes('application/json')) {
+    const json = await req.json().catch(() => ({}));
+    const normalized: Record<string, string> = {};
+    for (const [key, val] of Object.entries(json || {})) {
+      normalized[key] = val !== null && val !== undefined ? String(val) : '';
+    }
+    return normalized;
+  }
+
+  const rawBody = await req.text();
+  const params = new URLSearchParams(rawBody);
+  const normalized: Record<string, string> = {};
+  params.forEach((value, key) => {
+    normalized[key] = value;
+  });
+  return normalized;
+}
+
 export async function POST(req: NextRequest) {
   try {
-    const payload = await req.json();
-    console.log('Received Midtrans Webhook Notification:', payload);
+    const payload = await parseDuitkuCallbackBody(req);
+    console.log('Received Duitku Callback Notification:', {
+      merchantCode: payload.merchantCode,
+      merchantOrderId: payload.merchantOrderId,
+      amount: payload.amount,
+      resultCode: payload.resultCode,
+      paymentCode: payload.paymentCode,
+      reference: payload.reference,
+    });
 
     const {
-      order_id,
-      status_code,
-      gross_amount,
-      signature_key,
-      transaction_status,
-      fraud_status,
-      payment_type,
+      merchantCode = '',
+      amount = '',
+      merchantOrderId = '',
+      paymentCode = '',
+      resultCode = '',
+      signature = '',
     } = payload;
 
-    // 1. Verify Signature Key with multiple formatting fallbacks
-    const serverKey = process.env.MIDTRANS_SERVER_KEY || '';
+    const duitku = getDuitkuConfig();
 
-    const rawGross = String(gross_amount);
-    const parsedNum = Number(gross_amount);
-    const formattedGross = !isNaN(parsedNum) ? parsedNum.toFixed(2) : rawGross;
-    const integerGross = !isNaN(parsedNum) ? String(Math.floor(parsedNum)) : rawGross;
+    if (!duitku.apiKey) {
+      console.error('DUITKU_API_KEY is missing in environment variables.');
+      return NextResponse.json({ error: 'Server configuration error' }, { status: 500 });
+    }
 
-    const signatureSources = [
-      `${order_id}${status_code}${rawGross}${serverKey}`,
-      `${order_id}${status_code}${formattedGross}${serverKey}`,
-      `${order_id}${status_code}${integerGross}${serverKey}`,
-    ];
+    if (duitku.merchantCode && merchantCode !== duitku.merchantCode) {
+      console.error('Duitku merchantCode mismatch:', { received: merchantCode, expected: duitku.merchantCode });
+      return NextResponse.json({ error: 'Unauthorized: Invalid merchantCode' }, { status: 401 });
+    }
 
-    const isSignatureValid = signatureSources.some((source) => {
-      const calculated = crypto.createHash('sha512').update(source).digest('hex');
-      return calculated === signature_key;
+    // 1. Verify Duitku MD5 Signature: MD5(merchantCode + amount + merchantOrderId + apiKey)
+    const isSignatureValid = verifyDuitkuCallbackSignature({
+      merchantCode,
+      amount,
+      merchantOrderId,
+      apiKey: duitku.apiKey,
+      signature,
     });
 
     if (!isSignatureValid) {
-      console.error('Invalid Midtrans Webhook Signature Key:', {
-        receivedSignature: signature_key,
-        orderId: order_id,
-        statusCode: status_code,
-        grossAmountReceived: gross_amount,
+      console.error('Invalid Duitku Callback Signature:', {
+        merchantOrderId,
+        amount,
+        receivedSignature: signature,
       });
-
-      return NextResponse.json(
-        {
-          error: 'Unauthorized: Invalid signature',
-          debug: {
-            message: 'Server Key or Gross Amount format mismatch. Check your MIDTRANS_SERVER_KEY in .env.local.',
-          },
-        },
-        { status: 401 }
-      );
+      return NextResponse.json({ error: 'Unauthorized: Invalid signature' }, { status: 401 });
     }
 
     // 2. Initialize Supabase Client with Service Role Key
@@ -69,18 +88,18 @@ export async function POST(req: NextRequest) {
 
     // 3. Find target transaction
     const uuidRegex = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
-    if (!uuidRegex.test(order_id)) {
-      return NextResponse.json({ success: true, message: 'Valid request received for non-UUID order format' });
+    if (!uuidRegex.test(merchantOrderId)) {
+      return NextResponse.json({ success: true, message: 'Valid callback received for non-UUID order format' });
     }
 
     const { data: transaction, error: txError } = await supabase
       .from('transactions')
       .select('*')
-      .eq('id', order_id)
+      .eq('id', merchantOrderId)
       .maybeSingle();
 
     if (txError || !transaction) {
-      console.error('Transaction not found in database:', order_id, txError);
+      console.error('Transaction not found in database:', merchantOrderId, txError);
       return NextResponse.json({ error: 'Transaction not found' }, { status: 404 });
     }
 
@@ -89,46 +108,25 @@ export async function POST(req: NextRequest) {
       return NextResponse.json({ success: true, message: 'Transaction already processed' });
     }
 
-    // 4. Map Midtrans transaction status
-    let newStatus: 'SUCCESS' | 'PENDING' | 'FAILED' = 'PENDING';
-    let activateMembership = false;
+    // 4. Map Duitku resultCode ('00' = Success, '01' = Failed / Expired)
+    const isSuccess = resultCode === '00';
+    const newStatus: 'SUCCESS' | 'FAILED' = isSuccess ? 'SUCCESS' : 'FAILED';
 
-    if (transaction_status === 'capture') {
-      if (fraud_status === 'challenge') {
-        newStatus = 'PENDING';
-      } else if (fraud_status === 'accept') {
-        newStatus = 'SUCCESS';
-        activateMembership = true;
-      }
-    } else if (transaction_status === 'settlement') {
-      newStatus = 'SUCCESS';
-      activateMembership = true;
-    } else if (transaction_status === 'pending') {
-      newStatus = 'PENDING';
-    } else if (
-      transaction_status === 'deny' ||
-      transaction_status === 'expire' ||
-      transaction_status === 'cancel'
-    ) {
-      newStatus = 'FAILED';
-    }
-
-    // 5. Update transaction record status and payment method
     const { error: updateTxError } = await supabase
       .from('transactions')
       .update({
         status: newStatus,
-        payment_method: payment_type || 'MIDTRANS',
+        payment_method: transaction.payment_method || paymentCode || 'DUITKU',
       })
-      .eq('id', order_id);
+      .eq('id', merchantOrderId);
 
     if (updateTxError) {
       console.error('Failed to update transaction status:', updateTxError);
       return NextResponse.json({ error: 'Failed to update transaction status' }, { status: 500 });
     }
 
-    // 6. Fulfill package enrollment, membership plan activation/extension, & referral commission
-    if (activateMembership) {
+    // 5. Fulfill package enrollment, membership plan activation/extension, & referral commission
+    if (isSuccess) {
       await activateTransactionFulfillment({
         supabaseAdmin: supabase,
         transaction,
@@ -138,7 +136,7 @@ export async function POST(req: NextRequest) {
 
     return NextResponse.json({ success: true });
   } catch (err: unknown) {
-    console.error('Webhook processing error:', err);
+    console.error('Duitku webhook processing error:', err);
     return NextResponse.json({ error: 'Internal Server Error' }, { status: 500 });
   }
 }

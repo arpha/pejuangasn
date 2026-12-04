@@ -76,35 +76,6 @@ export default function ProfilePage() {
     }
   }, [checkoutPackageId]);
 
-  // Load Midtrans Snap Script dynamically on client
-  useEffect(() => {
-    if (typeof window === 'undefined') return;
-    
-    const clientKey = process.env.NEXT_PUBLIC_MIDTRANS_CLIENT_KEY;
-    const isProduction = process.env.NEXT_PUBLIC_MIDTRANS_IS_PRODUCTION === 'true';
-    const snapUrl = isProduction 
-      ? 'https://app.midtrans.com/snap/snap.js' 
-      : 'https://app.sandbox.midtrans.com/snap/snap.js';
-
-    // Prevent duplicate loading
-    if (document.getElementById('midtrans-snap-script')) return;
-
-    const script = document.createElement('script');
-    script.src = snapUrl;
-    script.id = 'midtrans-snap-script';
-    if (clientKey) {
-      script.setAttribute('data-client-key', clientKey);
-    }
-    document.head.appendChild(script);
-
-    return () => {
-      const existingScript = document.getElementById('midtrans-snap-script');
-      if (existingScript) {
-        document.head.removeChild(existingScript);
-      }
-    };
-  }, []);
-
   // Realtime subscription for profiles table updates
   useEffect(() => {
     if (!profile?.id) return;
@@ -1176,6 +1147,13 @@ export default function ProfilePage() {
                         </div>
                       )}
                       <div className="pt-4 border-t border-border flex flex-col sm:flex-row justify-end items-center gap-3">
+                        {pendingTx.discount_detail?.payment_url && (
+                          <a href={pendingTx.discount_detail.payment_url} target="_blank" rel="noopener noreferrer" className="w-full sm:w-auto">
+                            <Button type="button" className="w-full sm:w-auto bg-indigo-600 hover:bg-indigo-700 text-white font-bold h-10 rounded-xl px-6">
+                              Buka Halaman Pembayaran Duitku
+                            </Button>
+                          </a>
+                        )}
                         <Button onClick={() => handleSimulatePaymentSuccess(pendingTx.id)} className="w-full sm:w-auto bg-emerald-600 hover:bg-emerald-700 text-white font-bold h-10 rounded-xl px-6">Simulasi Bayar Sukses</Button>
                         <Button onClick={() => handleCancelPayment(pendingTx.id)} disabled={isCancellingCheckout} variant="outline" className="w-full sm:w-auto border-rose-500/30 text-rose-500 hover:bg-rose-500/5 font-bold h-10 rounded-xl px-6">
                           {isCancellingCheckout ? (<><Loader2 className="h-4 w-4 animate-spin mr-2" /> Membatalkan...</>) : 'Batalkan Tagihan'}
@@ -1494,6 +1472,13 @@ export default function ProfilePage() {
                         </div>
                       )}
                       <div className="pt-4 border-t border-border flex flex-col sm:flex-row justify-end items-center gap-3">
+                        {pendingTx.discount_detail?.payment_url && (
+                          <a href={pendingTx.discount_detail.payment_url} target="_blank" rel="noopener noreferrer" className="w-full sm:w-auto">
+                            <Button type="button" className="w-full sm:w-auto bg-indigo-600 hover:bg-indigo-700 text-white font-bold h-10 rounded-xl px-6">
+                              Buka Halaman Pembayaran Duitku
+                            </Button>
+                          </a>
+                        )}
                         <Button onClick={() => handleSimulatePaymentSuccess(pendingTx.id)} className="w-full sm:w-auto bg-emerald-600 hover:bg-emerald-700 text-white font-bold h-10 rounded-xl px-6">Simulasi Bayar Sukses</Button>
                         <Button onClick={() => handleCancelPayment(pendingTx.id)} disabled={isCancellingCheckout} variant="outline" className="w-full sm:w-auto border-rose-500/30 text-rose-500 hover:bg-rose-500/5 font-bold h-10 rounded-xl px-6">
                           {isCancellingCheckout ? (<><Loader2 className="h-4 w-4 animate-spin mr-2" /> Membatalkan...</>) : 'Batalkan Tagihan'}

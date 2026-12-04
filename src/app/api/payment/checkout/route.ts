@@ -7,6 +7,11 @@ import {
   incrementVoucherUsage,
   isMembershipCurrentlyActive,
 } from '@/lib/membership';
+import {
+  createDuitkuInquirySignature,
+  getDuitkuConfig,
+  resolveDuitkuPaymentMethod,
+} from '@/lib/duitku';
 import type { MembershipPlan, PlanUpgradeDiscount } from '@/types';
 
 const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL || '';
@@ -143,7 +148,6 @@ export async function POST(req: NextRequest) {
         return NextResponse.json({ error: 'Anda sudah memiliki akses permanen untuk paket ini' }, { status: 400 });
       }
     } else {
-      // No planId & no packageId: try default 'skd-premium' plan, else legacy fallback
       const { data: defaultPlan, error: defaultPlanError } = await supabaseAdmin
         .from('membership_plans')
         .select('*')
@@ -251,6 +255,14 @@ export async function POST(req: NextRequest) {
           ? 'QRIS'
           : (bank || 'bank_transfer').toUpperCase();
 
+    const baseDiscountDetail = {
+      base_price: pricing.basePrice,
+      member_discount: pricing.memberDiscount,
+      voucher_discount: pricing.voucherDiscount,
+      final_product_price: pricing.finalProductPrice,
+      transaction_fee: pricing.transactionFee,
+    };
+
     const insertPayload: Record<string, unknown> = {
       id: transactionId,
       user_id: user.id,
@@ -264,13 +276,7 @@ export async function POST(req: NextRequest) {
 
     if (!isLegacyFallback && resolvedPlan) {
       insertPayload.plan_id = resolvedPlan.id;
-      insertPayload.discount_detail = {
-        base_price: pricing.basePrice,
-        member_discount: pricing.memberDiscount,
-        voucher_discount: pricing.voucherDiscount,
-        final_product_price: pricing.finalProductPrice,
-        transaction_fee: pricing.transactionFee,
-      };
+      insertPayload.discount_detail = baseDiscountDetail;
     }
 
     const { error: dbError } = await supabase.from('transactions').insert(insertPayload);
@@ -303,22 +309,16 @@ export async function POST(req: NextRequest) {
       });
     }
 
-    // 8. Charge payment via Midtrans Core API
-    const serverKey = process.env.MIDTRANS_SERVER_KEY;
-    const isProduction =
-      process.env.MIDTRANS_IS_PRODUCTION === 'true' ||
-      process.env.NEXT_PUBLIC_MIDTRANS_IS_PRODUCTION === 'true';
-    const midtransBaseUrl = isProduction
-      ? 'https://api.midtrans.com/v2/charge'
-      : 'https://api.sandbox.midtrans.com/v2/charge';
+    // 8. Charge payment via Duitku API v2 Inquiry
+    const duitku = getDuitkuConfig();
 
-    if (!serverKey) {
-      console.warn('Warning: MIDTRANS_SERVER_KEY is not defined in env. Falling back to Simulation Mode.');
+    if (!duitku.merchantCode || !duitku.apiKey) {
+      console.warn('Warning: DUITKU_MERCHANT_CODE or DUITKU_API_KEY is not defined. Falling back to Simulation Mode.');
 
       let paymentDetail = '991234567890';
       const bankNameStr = bank || '';
       if (paymentType === 'qris') {
-        paymentDetail = 'https://api.sandbox.midtrans.com/v2/qris/simulated-qr.png';
+        paymentDetail = 'https://api.qrserver.com/v1/create-qr-code/?size=280x280&data=DUITKU_SIMULATED_QRIS';
       }
 
       await supabaseAdmin
@@ -340,108 +340,110 @@ export async function POST(req: NextRequest) {
       });
     }
 
-    const authString = Buffer.from(`${serverKey}:`).toString('base64');
+    const duitkuPaymentMethod = resolveDuitkuPaymentMethod({ paymentType, bank });
+    const signature = createDuitkuInquirySignature({
+      merchantCode: duitku.merchantCode,
+      merchantOrderId: transactionId,
+      paymentAmount: pricing.totalAmount,
+      apiKey: duitku.apiKey,
+    });
 
-    const itemDetails: Array<{ id: string; price: number; quantity: number; name: string }> = [
+    const requestOrigin = req.nextUrl.origin;
+    const callbackUrl =
+      process.env.DUITKU_CALLBACK_URL ||
+      (requestOrigin && !requestOrigin.includes('localhost')
+        ? `${requestOrigin}/api/payment/webhook`
+        : 'https://kelaskuy.com/api/payment/webhook');
+    const returnUrl =
+      process.env.DUITKU_RETURN_URL || `${requestOrigin || 'https://kelaskuy.com'}/profil?tab=paket`;
+
+    const duitkuItems: Array<{ name: string; price: number; quantity: number }> = [
       {
-        id: packageId ? `PKG_${packageId.substring(0, 8)}` : resolvedPlan ? `PLAN_${resolvedPlan.slug}` : 'PREMIUM_UPGRADE',
-        price: pricing.basePrice,
-        quantity: 1,
         name: transactionTitle.substring(0, 50),
+        price: pricing.finalProductPrice,
+        quantity: 1,
       },
     ];
-
-    if (pricing.memberDiscount > 0) {
-      itemDetails.push({
-        id: 'MEMBER_DISCOUNT',
-        price: -pricing.memberDiscount,
-        quantity: 1,
-        name: 'Diskon Harga Khusus Member',
-      });
-    }
-
-    if (pricing.voucherDiscount > 0) {
-      itemDetails.push({
-        id: `DISCOUNT_${appliedVoucherCode}`,
-        price: -pricing.voucherDiscount,
-        quantity: 1,
-        name: `Diskon Voucher: ${appliedVoucherCode}`.substring(0, 50),
-      });
-    }
-
     if (pricing.transactionFee > 0) {
-      itemDetails.push({
-        id: 'TRANSACTION_FEE',
+      duitkuItems.push({
+        name: paymentType === 'qris' ? 'Biaya Layanan QRIS' : `Biaya Layanan VA ${(bank || '').toUpperCase()}`,
         price: pricing.transactionFee,
         quantity: 1,
-        name: paymentType === 'qris' ? 'Biaya Transaksi QRIS' : `Biaya Transaksi VA ${(bank || '').toUpperCase()}`,
       });
     }
 
-    const chargePayload: {
-      payment_type: string;
-      transaction_details: { order_id: string; gross_amount: number };
-      item_details: Array<{ id: string; price: number; quantity: number; name: string }>;
-      customer_details: { first_name: string; email?: string; phone: string };
-      bank_transfer?: { bank: string };
-    } = {
-      payment_type: paymentType === 'qris' ? 'qris' : 'bank_transfer',
-      transaction_details: {
-        order_id: transactionId,
-        gross_amount: pricing.totalAmount,
+    const duitkuPayload = {
+      merchantCode: duitku.merchantCode,
+      paymentAmount: pricing.totalAmount,
+      paymentMethod: duitkuPaymentMethod,
+      merchantOrderId: transactionId,
+      productDetails: transactionTitle.substring(0, 255),
+      additionalParam: '',
+      merchantUserInfo: (profile.full_name || user.email || 'Peserta').substring(0, 50),
+      customerVaName: (profile.full_name || 'Peserta KelasKuy').substring(0, 20),
+      email: user.email || 'user@kelaskuy.com',
+      phoneNumber: profile.whatsapp || '081234567890',
+      itemDetails: duitkuItems,
+      customerDetail: {
+        firstName: (profile.full_name || 'Peserta').substring(0, 50),
+        email: user.email || 'user@kelaskuy.com',
+        phoneNumber: profile.whatsapp || '081234567890',
       },
-      item_details: itemDetails,
-      customer_details: {
-        first_name: profile.full_name || 'Peserta',
-        email: user.email,
-        phone: profile.whatsapp || '',
-      },
+      callbackUrl,
+      returnUrl,
+      signature,
+      expiryPeriod: 1440,
     };
 
-    if (paymentType === 'bank_transfer') {
-      chargePayload.bank_transfer = {
-        bank,
-      };
-    }
-
-    const midtransResponse = await fetch(midtransBaseUrl, {
+    const duitkuResponse = await fetch(`${duitku.baseUrl}/v2/inquiry`, {
       method: 'POST',
       headers: {
         'Content-Type': 'application/json',
         Accept: 'application/json',
-        Authorization: `Basic ${authString}`,
       },
-      body: JSON.stringify(chargePayload),
+      body: JSON.stringify(duitkuPayload),
     });
 
-    const midtransData = await midtransResponse.json();
+    const duitkuData = await duitkuResponse.json().catch(() => ({}));
 
-    if (!midtransResponse.ok) {
-      console.error('Midtrans Core API Error:', midtransData);
-      return NextResponse.json({ error: 'Failed to create payment transaction with Midtrans' }, { status: 502 });
+    if (!duitkuResponse.ok || (duitkuData.statusCode && duitkuData.statusCode !== '00')) {
+      console.error('Duitku Inquiry API Error:', duitkuData);
+      await supabaseAdmin.from('transactions').update({ status: 'FAILED' }).eq('id', transactionId);
+      return NextResponse.json(
+        { error: duitkuData.statusMessage || duitkuData.Message || 'Gagal membuat transaksi pembayaran dengan Duitku' },
+        { status: 502 }
+      );
     }
 
     let paymentDetail = '';
-    let bankNameStr = '';
+    const bankNameStr = paymentType === 'bank_transfer' ? (bank || duitkuPaymentMethod) : '';
 
-    if (paymentType === 'bank_transfer' && midtransData.va_numbers?.[0]) {
-      paymentDetail = midtransData.va_numbers[0].va_number;
-      bankNameStr = midtransData.va_numbers[0].bank;
-    } else if (paymentType === 'qris' && midtransData.actions) {
-      const qrAction = (midtransData.actions as Array<{ name: string; url: string }>).find(
-        (action) => action.name === 'generate-qr-code'
-      );
-      if (qrAction) {
-        paymentDetail = qrAction.url;
+    if (paymentType === 'bank_transfer') {
+      paymentDetail = duitkuData.vaNumber || duitkuData.paymentUrl || '';
+    } else if (paymentType === 'qris') {
+      if (duitkuData.qrString) {
+        paymentDetail = `https://api.qrserver.com/v1/create-qr-code/?size=280x280&data=${encodeURIComponent(duitkuData.qrString)}`;
+      } else {
+        paymentDetail = duitkuData.paymentUrl || '';
       }
+    }
+
+    const updateFields: Record<string, unknown> = {
+      payment_detail: paymentDetail,
+      bank_name: bankNameStr,
+    };
+
+    if (!isLegacyFallback && resolvedPlan) {
+      updateFields.discount_detail = {
+        ...baseDiscountDetail,
+        payment_url: duitkuData.paymentUrl || undefined,
+        duitku_reference: duitkuData.reference || undefined,
+      };
     }
 
     const { error: updateError } = await supabaseAdmin
       .from('transactions')
-      .update({
-        payment_detail: paymentDetail,
-        bank_name: bankNameStr,
-      })
+      .update(updateFields)
       .eq('id', transactionId);
 
     if (updateError) {
@@ -451,6 +453,8 @@ export async function POST(req: NextRequest) {
     return NextResponse.json({
       transactionId,
       paymentDetail,
+      paymentUrl: duitkuData.paymentUrl || null,
+      reference: duitkuData.reference || null,
       bankName: bankNameStr,
       paymentType,
       isSimulation: false,
