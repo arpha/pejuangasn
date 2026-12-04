@@ -10,18 +10,16 @@ import {
   Crown, 
   ExternalLink, 
   TrendingUp, 
-  User, 
-  Phone, 
   BookOpen, 
   BarChart2, 
   Sparkles, 
   ChevronRight,
-  BookMarked,
   Flag,
   Brain,
   HeartHandshake,
-  ArrowRight,
-  Lock
+  Lock,
+  HelpCircle,
+  Layers
 } from 'lucide-react';
 import { supabase } from '@/lib/supabase';
 import { resolveAccountPlanState } from '@/lib/membership';
@@ -33,8 +31,8 @@ import { ExamAttempt, Material, UserMaterialProgress, StudyLog, UserMembership }
 
 export default function DashboardPage() {
   const { profile } = useAuthStore();
-  const { programs, categoriesByProgram, canAccessProgram } = useProgramAccess();
-  const [selectedProgressProgramId, setSelectedProgressProgramId] = useState<string>('');
+  const { programs, programsById, categoriesByProgram, canAccessProgram } = useProgramAccess();
+  const [selectedWorkspaceScope, setSelectedWorkspaceScope] = useState<string>('');
 
   // Fetch all user memberships (active & expired) to resolve Trial/Pro/Expired state accurately
   const { data: allMemberships = [] } = useQuery<UserMembership[]>({
@@ -62,14 +60,14 @@ export default function DashboardPage() {
   const expiredMemberships = planState.expiredMemberships;
   const isPremium = planState.hasAnyAccess;
 
-  // Fetch attempt history
+  // Fetch attempt history (include program & scoring config for multi-package analytics)
   const { data: attempts = [], isLoading } = useQuery<ExamAttempt[]>({
     queryKey: ['attempts', profile?.id],
     queryFn: async () => {
       if (!profile?.id) return [];
       const { data, error } = await supabase
         .from('exam_attempts')
-        .select('*, packages(title, type)')
+        .select('*, packages(id, title, type, program_id, scoring_mode, scoring_config)')
         .eq('user_id', profile.id)
         .order('started_at', { ascending: false });
       if (error) throw error;
@@ -131,15 +129,61 @@ export default function DashboardPage() {
     enabled: !!profile?.id,
   });
 
-  const completedAttempts = attempts.filter((a) => a.status === 'COMPLETED');
+  const defaultProgramId = programs[0]?.id || '';
+
+  const accessiblePrograms = useMemo(
+    () => programs.filter((p) => canAccessProgram(p.id)),
+    [programs, canAccessProgram]
+  );
+
+  const lockedPrograms = useMemo(
+    () => programs.filter((p) => !canAccessProgram(p.id)),
+    [programs, canAccessProgram]
+  );
+
+  const effectiveWorkspaceScope = useMemo(() => {
+    if (accessiblePrograms.length === 0) return 'LOCKED';
+    if (accessiblePrograms.length === 1) return accessiblePrograms[0].id;
+    if (
+      selectedWorkspaceScope &&
+      (selectedWorkspaceScope === 'ALL' || accessiblePrograms.some((p) => p.id === selectedWorkspaceScope))
+    ) {
+      return selectedWorkspaceScope;
+    }
+    return 'ALL';
+  }, [accessiblePrograms, selectedWorkspaceScope]);
+
+  const activeWorkspaceProgram =
+    effectiveWorkspaceScope !== 'ALL' && effectiveWorkspaceScope !== 'LOCKED'
+      ? accessiblePrograms.find((p) => p.id === effectiveWorkspaceScope) || null
+      : null;
+
+  const scopedAttempts = useMemo(() => {
+    if (!isPremium || effectiveWorkspaceScope === 'LOCKED') return attempts;
+    if (effectiveWorkspaceScope === 'ALL') {
+      const accessibleIds = new Set(accessiblePrograms.map((p) => p.id));
+      return attempts.filter((a) => accessibleIds.has(a.packages?.program_id || defaultProgramId));
+    }
+    return attempts.filter((a) => (a.packages?.program_id || defaultProgramId) === effectiveWorkspaceScope);
+  }, [isPremium, effectiveWorkspaceScope, attempts, accessiblePrograms, defaultProgramId]);
+
+  const completedAttempts = useMemo(
+    () => scopedAttempts.filter((a) => a.status === 'COMPLETED'),
+    [scopedAttempts]
+  );
+
+  const allCompletedAttempts = useMemo(
+    () => attempts.filter((a) => a.status === 'COMPLETED'),
+    [attempts]
+  );
 
   // Hitung total jam belajar (dari study_logs + fallback riwayat exam_attempts jika belum ada log tryout)
   const totalStudySeconds = useMemo(() => {
     let totalSec = studyLogs.reduce((acc, log) => acc + (log.duration_seconds || 0), 0);
 
     const hasTryoutLogInLogs = studyLogs.some((l) => l.activity_type === 'TRYOUT');
-    if (!hasTryoutLogInLogs && completedAttempts.length > 0) {
-      completedAttempts.forEach((att) => {
+    if (!hasTryoutLogInLogs && allCompletedAttempts.length > 0) {
+      allCompletedAttempts.forEach((att) => {
         if (att.started_at && att.completed_at) {
           const dur = Math.floor(
             (new Date(att.completed_at).getTime() - new Date(att.started_at).getTime()) / 1000
@@ -151,7 +195,7 @@ export default function DashboardPage() {
       });
     }
     return totalSec;
-  }, [studyLogs, completedAttempts]);
+  }, [studyLogs, allCompletedAttempts]);
 
   const formattedStudyTime = useMemo(() => {
     const hours = Math.floor(totalStudySeconds / 3600);
@@ -163,9 +207,9 @@ export default function DashboardPage() {
     return `${minutes} Menit`;
   }, [totalStudySeconds]);
 
-  // Fetch user answers of the last 5 completed attempts
-  const { data: answersHistory = [] } = useQuery<any[]>({
-    queryKey: ['answers-history', profile?.id, completedAttempts.map(a => a.id).join(',')],
+  // Fetch user answers of the last 5 scoped completed attempts
+  const { data: answersHistory = [] } = useQuery<Array<{ points_earned: number; questions: { category?: string; sub_category?: string | null } | Array<{ category?: string; sub_category?: string | null }> | null }>>({
+    queryKey: ['answers-history', profile?.id, completedAttempts.slice(0, 5).map(a => a.id).join(',')],
     queryFn: async () => {
       const attemptIds = completedAttempts.slice(0, 5).map(a => a.id);
       if (attemptIds.length === 0) return [];
@@ -179,31 +223,57 @@ export default function DashboardPage() {
     enabled: !!profile?.id && completedAttempts.length > 0,
   });
 
-  // Group answers by sub-category to find weak topics
+  // Group answers by sub-category to find weak topics within current workspace scope
   const subCategoryStats = useMemo(() => {
     const stats: Record<string, { totalPoints: number; maxPoints: number; category: string }> = {};
 
-    answersHistory.forEach((item: any) => {
-      const q = item.questions;
-      if (!q || !q.sub_category) return;
+    answersHistory.forEach((item) => {
+      const q = Array.isArray(item.questions) ? item.questions[0] : item.questions;
+      if (!q || !q.sub_category || !q.category) return;
       const sub = q.sub_category;
       if (!stats[sub]) {
         stats[sub] = { totalPoints: 0, maxPoints: 0, category: q.category };
       }
       stats[sub].totalPoints += item.points_earned || 0;
-      stats[sub].maxPoints += 5; // Each question is worth max 5 points
+      stats[sub].maxPoints += 5;
     });
 
     return Object.entries(stats).map(([name, data]) => {
       const accuracy = data.maxPoints > 0 ? Math.round((data.totalPoints / data.maxPoints) * 100) : 0;
       return { name, accuracy, category: data.category };
-    }).sort((a, b) => a.accuracy - b.accuracy); // Sort ascending (weakest first)
+    }).sort((a, b) => a.accuracy - b.accuracy);
   }, [answersHistory]);
 
   const weakSubCategories = subCategoryStats.filter(s => s.accuracy < 80).slice(0, 3);
 
   const maxScore = completedAttempts.length > 0 ? Math.max(...completedAttempts.map((a) => a.score_total)) : 0;
   const passedAttempts = completedAttempts.filter((a) => a.is_passed).length;
+
+  // Resolve max total scale per attempt (dynamic across SKD, SKB, PPPK, custom scoring)
+  const getAttemptMaxScore = (attempt: ExamAttempt): number => {
+    const configMax = attempt.packages?.scoring_config?.max_total;
+    if (typeof configMax === 'number' && configMax > 0) return configMax;
+    if (attempt.section_scores && Object.keys(attempt.section_scores).length > 0) {
+      const summed = Object.values(attempt.section_scores).reduce((sum, sec) => sum + (sec.max_score || 0), 0);
+      if (summed > 0) return summed;
+    }
+    return 550;
+  };
+
+  const scopedMaxScaleInfo = useMemo(() => {
+    if (completedAttempts.length === 0) {
+      const isSkd = !activeWorkspaceProgram || activeWorkspaceProgram.group_type === 'SKD';
+      return { uniformMax: isSkd ? 550 : null, chartMaxScale: isSkd ? 550 : 500 };
+    }
+    const scales = completedAttempts.map((a) => getAttemptMaxScore(a));
+    const uniqueScales = Array.from(new Set(scales));
+    const highestScale = Math.max(...scales, maxScore, 100);
+    const roundedMax = highestScale <= 100 ? 100 : Math.ceil(highestScale / 50) * 50;
+    return {
+      uniformMax: uniqueScales.length === 1 ? uniqueScales[0] : null,
+      chartMaxScale: roundedMax,
+    };
+  }, [completedAttempts, activeWorkspaceProgram, maxScore]);
 
   // ── Bar Chart: Aktivitas Belajar 7 Hari Terakhir ──────────────────────────
   const weeklyChartData = useMemo(() => {
@@ -233,7 +303,7 @@ export default function DashboardPage() {
     });
 
     // Also account for completed exam attempts that might not be in study_logs
-    completedAttempts.forEach((att) => {
+    allCompletedAttempts.forEach((att) => {
       if (!att.started_at || !att.completed_at) return;
       const attDate = new Date(att.started_at).toISOString().slice(0, 10);
       const day = days.find((d) => d.date === attDate);
@@ -256,49 +326,96 @@ export default function DashboardPage() {
       latihanMin: Math.round(d.latihan / 60),
       tryoutMin: Math.round(d.tryout / 60),
     }));
-  }, [studyLogs, completedAttempts]);
+  }, [studyLogs, allCompletedAttempts]);
 
   const totalCompleted = completedAttempts.length;
-  const avgTwk = totalCompleted > 0 ? Math.round(completedAttempts.reduce((acc, curr) => acc + (curr.score_twk || 0), 0) / totalCompleted) : 0;
-  const avgTiu = totalCompleted > 0 ? Math.round(completedAttempts.reduce((acc, curr) => acc + (curr.score_tiu || 0), 0) / totalCompleted) : 0;
-  const avgTkp = totalCompleted > 0 ? Math.round(completedAttempts.reduce((acc, curr) => acc + (curr.score_tkp || 0), 0) / totalCompleted) : 0;
 
-  // Passing grades
-  const passTwk = 65;
-  const passTiu = 80;
-  const passTkp = 166;
+  // Dynamic category performance aggregation (uses section_scores JSONB for SKB/PPPK/custom & falls back to TWK/TIU/TKP for legacy)
+  const categoryPerformanceList = useMemo(() => {
+    if (completedAttempts.length === 0) return [];
 
-  // Dynamic materials progress scoped to user's active program(s)
-  const accessiblePrograms = useMemo(
-    () => programs.filter((p) => canAccessProgram(p.id)),
-    [programs, canAccessProgram]
-  );
+    const map = new Map<
+      string,
+      { category: string; label: string; scoreSum: number; maxSum: number; passingSum: number; passingCount: number; count: number }
+    >();
 
-  const effectiveProgressScope = useMemo(() => {
-    if (accessiblePrograms.length === 0) return 'LOCKED';
-    if (accessiblePrograms.length === 1) return accessiblePrograms[0].id;
-    if (
-      selectedProgressProgramId &&
-      (selectedProgressProgramId === 'ALL' || accessiblePrograms.some((p) => p.id === selectedProgressProgramId))
-    ) {
-      return selectedProgressProgramId;
+    for (const att of completedAttempts) {
+      if (att.section_scores && Object.keys(att.section_scores).length > 0) {
+        for (const [key, sec] of Object.entries(att.section_scores)) {
+          const catKey = sec.category || key;
+          const prev = map.get(catKey) || {
+            category: catKey,
+            label: sec.label || catKey,
+            scoreSum: 0,
+            maxSum: 0,
+            passingSum: 0,
+            passingCount: 0,
+            count: 0,
+          };
+          prev.scoreSum += sec.score || 0;
+          prev.maxSum += sec.max_score || 0;
+          if (typeof sec.passing_score === 'number' && sec.passing_score > 0) {
+            prev.passingSum += sec.passing_score;
+            prev.passingCount += 1;
+          }
+          prev.count += 1;
+          map.set(catKey, prev);
+        }
+      } else {
+        const legacySections = [
+          { category: 'TWK', label: 'TWK', score: att.score_twk || 0, maxScore: 150, passingScore: 65 },
+          { category: 'TIU', label: 'TIU', score: att.score_tiu || 0, maxScore: 175, passingScore: 80 },
+          { category: 'TKP', label: 'TKP', score: att.score_tkp || 0, maxScore: 225, passingScore: 166 },
+        ];
+        for (const sec of legacySections) {
+          const prev = map.get(sec.category) || {
+            category: sec.category,
+            label: sec.label,
+            scoreSum: 0,
+            maxSum: 0,
+            passingSum: 0,
+            passingCount: 0,
+            count: 0,
+          };
+          prev.scoreSum += sec.score;
+          prev.maxSum += sec.maxScore;
+          prev.passingSum += sec.passingScore;
+          prev.passingCount += 1;
+          prev.count += 1;
+          map.set(sec.category, prev);
+        }
+      }
     }
-    return 'ALL';
-  }, [accessiblePrograms, selectedProgressProgramId]);
 
-  const activeProgressProgram =
-    effectiveProgressScope !== 'ALL' && effectiveProgressScope !== 'LOCKED'
-      ? accessiblePrograms.find((p) => p.id === effectiveProgressScope) || null
-      : null;
+    return Array.from(map.values()).map((item) => {
+      const avgScore = Math.round(item.scoreSum / item.count);
+      const avgMaxScore = Math.max(1, Math.round(item.maxSum / item.count));
+      const passingScore = item.passingCount > 0 ? Math.round(item.passingSum / item.passingCount) : 0;
+      const percentOfMax = Math.min(100, Math.round((avgScore / avgMaxScore) * 100));
+      const isPassed = passingScore > 0 ? avgScore >= passingScore : percentOfMax >= 65;
+      const ratioForWeakest = passingScore > 0 ? avgScore / passingScore : avgScore / avgMaxScore;
+      return {
+        category: item.category,
+        label: item.label,
+        avgScore,
+        avgMaxScore,
+        passingScore,
+        percentOfMax,
+        isPassed,
+        ratioForWeakest,
+      };
+    });
+  }, [completedAttempts]);
 
+  // Dynamic materials progress scoped to workspace filter
   const scopedMaterials = useMemo(() => {
-    if (!isPremium || effectiveProgressScope === 'LOCKED') return materials;
-    if (effectiveProgressScope === 'ALL') {
+    if (!isPremium || effectiveWorkspaceScope === 'LOCKED') return materials;
+    if (effectiveWorkspaceScope === 'ALL') {
       const accessibleIds = new Set(accessiblePrograms.map((p) => p.id));
-      return materials.filter((m) => accessibleIds.has(m.program_id || programs[0]?.id || ''));
+      return materials.filter((m) => accessibleIds.has(m.program_id || defaultProgramId));
     }
-    return materials.filter((m) => (m.program_id || programs[0]?.id) === effectiveProgressScope);
-  }, [isPremium, effectiveProgressScope, materials, accessiblePrograms, programs]);
+    return materials.filter((m) => (m.program_id || defaultProgramId) === effectiveWorkspaceScope);
+  }, [isPremium, effectiveWorkspaceScope, materials, accessiblePrograms, defaultProgramId]);
 
   const totalMaterials = scopedMaterials.length;
   const completedMaterialIds = useMemo(() => {
@@ -316,7 +433,7 @@ export default function DashboardPage() {
       { border: 'border-emerald-500/20 bg-emerald-500/[0.03]', text: 'text-emerald-600 dark:text-emerald-400', bar: 'bg-emerald-500', icon: HeartHandshake },
     ];
 
-    const configuredCats = activeProgressProgram ? categoriesByProgram.get(activeProgressProgram.id) || [] : [];
+    const configuredCats = activeWorkspaceProgram ? categoriesByProgram.get(activeWorkspaceProgram.id) || [] : [];
     const distinctFromMaterials = Array.from(new Set(scopedMaterials.map((m) => m.category).filter(Boolean)));
     const categoryCodes =
       configuredCats.length > 0
@@ -357,48 +474,54 @@ export default function DashboardPage() {
         style,
       };
     });
-  }, [activeProgressProgram, categoriesByProgram, scopedMaterials, completedMaterialIds]);
+  }, [activeWorkspaceProgram, categoriesByProgram, scopedMaterials, completedMaterialIds]);
 
-  // Find lowest category relative to passing grade
-  let lowestCategory: 'TWK' | 'TIU' | 'TKP' = 'TWK';
-  if (totalCompleted > 0) {
-    const twkRatio = avgTwk / passTwk;
-    const tiuRatio = avgTiu / passTiu;
-    const tkpRatio = avgTkp / passTkp;
+  // Find weakest category across current workspace tryout performance
+  const weakestCategoryItem = useMemo(() => {
+    if (categoryPerformanceList.length === 0) return null;
+    return [...categoryPerformanceList].sort((a, b) => a.ratioForWeakest - b.ratioForWeakest)[0];
+  }, [categoryPerformanceList]);
 
-    let minRatio = twkRatio;
-    if (tiuRatio < minRatio) {
-      lowestCategory = 'TIU';
-      minRatio = tiuRatio;
-    }
-    if (tkpRatio < minRatio) {
-      lowestCategory = 'TKP';
-    }
-  }
+  const smartRecommendation = useMemo(() => {
+    const presetSkd: Record<string, { title: string; desc: string; topics: string[] }> = {
+      TWK: {
+        title: 'Pilar Negara & Nasionalisme (TWK)',
+        desc: 'Skor rata-rata TWK Anda masih memerlukan penguatan. Fokuslah mempelajari modul Pancasila, UUD 1945, Bhinneka Tunggal Ika, NKRI, serta Bela Negara untuk mendongkrak nilai ambang batas Anda.',
+        topics: ['Pilar Negara', 'Integritas', 'Bela Negara'],
+      },
+      TIU: {
+        title: 'Kemampuan Numerik & Logika (TIU)',
+        desc: 'Skor rata-rata TIU Anda berada di bawah batas optimal. Cobalah berlatih metode berhitung cepat, silogisme deduktif, perbandingan kuantitatif, dan analisis pola deret angka.',
+        topics: ['Silogisme', 'Analogi', 'Berhitung', 'Deret'],
+      },
+      TKP: {
+        title: 'Profesionalisme & Pelayanan Publik (TKP)',
+        desc: 'Skor rata-rata TKP Anda masih bisa dioptimalkan. Pelajari cara menyikapi kasus pelayanan publik, jejaring kerja sama tim, penerapan TIK di tempat kerja, serta profesionalisme kerja.',
+        topics: ['Pelayanan Publik', 'Jejaring Kerja', 'TIK'],
+      },
+    };
 
-  // Recommendation text & path based on lowestCategory
-  const recommendations = {
-    TWK: {
-      title: 'Pilar Negara & Nasionalisme (TWK)',
-      desc: 'Skor rata-rata TWK Anda masih memerlukan penguatan. Fokuslah mempelajari modul Pancasila, UUD 1945, Bhinneka Tunggal Ika, NKRI, serta Bela Negara untuk mendongkrak nilai ambang batas Anda.',
-      topic: 'Pilar Negara, Integritas, Bela Negara',
-    },
-    TIU: {
-      title: 'Kemampuan Numerik & Logika (TIU)',
-      desc: 'Skor rata-rata TIU Anda berada di bawah batas optimal. Cobalah berlatih metode cepat berhitung cepat, silogisme deduktif, perbandingan kuantitatif, dan analisis pola deret angka.',
-      topic: 'Silogisme, Analogi, Berhitung, Deret',
-    },
-    TKP: {
-      title: 'Profesionalisme & Pelayanan Publik (TKP)',
-      desc: 'Skor rata-rata TKP Anda masih bisa dioptimalkan. Pelajari cara menyikapi kasus-kasus pelayanan publik, jejaring kerja sama tim, penerapan TIK di tempat kerja, serta profesionalisme kerja.',
-      topic: 'Pelayanan Publik, Jejaring Kerja, TIK',
+    const catKey = weakestCategoryItem?.category || 'TWK';
+    if (presetSkd[catKey]) {
+      return { ...presetSkd[catKey], categoryCode: catKey };
     }
-  };
+
+    const label = weakestCategoryItem?.label || catKey;
+    const scoreInfo = weakestCategoryItem
+      ? `Rata-rata skor Anda saat ini ${weakestCategoryItem.avgScore}/${weakestCategoryItem.avgMaxScore}${weakestCategoryItem.passingScore > 0 ? ` (ambang batas ${weakestCategoryItem.passingScore})` : ''}.`
+      : '';
+    return {
+      categoryCode: catKey,
+      title: `${label} (${activeWorkspaceProgram?.name || 'Program Aktif'})`,
+      desc: `${scoreInfo} Perdalam kembali modul materi ${label} dan perbanyak latihan soal kategori ini untuk mendongkrak hasil tryout berikutnya.`,
+      topics: weakSubCategories.length > 0 ? weakSubCategories.map((w) => w.name) : [label],
+    };
+  }, [weakestCategoryItem, activeWorkspaceProgram, weakSubCategories]);
 
   // Reverse to get chronological order (oldest to newest)
   const chartAttempts = [...completedAttempts].slice(0, 5).reverse();
 
-  // Mock attempts untuk visual grafik di balik blur jika pengguna Free belum ada data
+  // Mock attempts untuk visual grafik di balik blur jika pengguna terkunci belum ada data
   const effectiveChartAttempts = (!isPremium && chartAttempts.length < 2)
     ? [
         { score_total: 310, started_at: new Date(Date.now() - 4 * 86400000).toISOString() },
@@ -409,14 +532,15 @@ export default function DashboardPage() {
       ]
     : chartAttempts;
 
-  // Draw SVG lines/dots
+  // Draw SVG lines/dots with dynamic score scale
   const svgWidth = 500;
   const svgHeight = 200;
   const paddingX = 45;
   const paddingY = 30;
   const chartWidth = svgWidth - paddingX * 2;
   const chartHeight = svgHeight - paddingY * 2;
-  const maxScoreScale = 550;
+  const maxScoreScale = !isPremium && chartAttempts.length < 2 ? 550 : scopedMaxScaleInfo.chartMaxScale;
+  const chartGridValues = [0.2, 0.4, 0.6, 0.8, 1].map((ratio) => Math.round(maxScoreScale * ratio));
 
   let pointsPath = '';
   let areaPath = '';
@@ -424,8 +548,9 @@ export default function DashboardPage() {
 
   if (effectiveChartAttempts.length >= 2) {
     effectiveChartAttempts.forEach((attempt, index) => {
+      const clampedScore = Math.min(maxScoreScale, Math.max(0, attempt.score_total));
       const x = paddingX + (index * (chartWidth / (effectiveChartAttempts.length - 1)));
-      const y = paddingY + chartHeight - (attempt.score_total / maxScoreScale) * chartHeight;
+      const y = paddingY + chartHeight - (clampedScore / maxScoreScale) * chartHeight;
       const dateStr = new Date(attempt.started_at).toLocaleDateString('id-ID', {
         day: 'numeric',
         month: 'short'
@@ -433,9 +558,7 @@ export default function DashboardPage() {
       coords.push({ x, y, score: attempt.score_total, date: dateStr });
     });
 
-    // Build line path
     pointsPath = coords.map((c, i) => `${i === 0 ? 'M' : 'L'} ${c.x} ${c.y}`).join(' ');
-    // Build area path under line
     areaPath = `${pointsPath} L ${coords[coords.length - 1].x} ${paddingY + chartHeight} L ${coords[0].x} ${paddingY + chartHeight} Z`;
   }
 
@@ -449,68 +572,130 @@ export default function DashboardPage() {
         </div>
       </div>
 
-      {/* Active Memberships / Trial Status Strip */}
-      <Card className="bg-card border-border shadow-sm rounded-2xl">
-        <CardContent className="p-4 sm:p-5 flex flex-col md:flex-row md:items-center justify-between gap-4">
-          <div className="space-y-1.5">
-            <p className="text-xs font-extrabold uppercase tracking-wider text-muted-foreground flex items-center gap-1.5">
-              {planState.tier === 'TRIAL' ? (
-                <>
-                  <Clock className="h-3.5 w-3.5 text-indigo-500" /> Masa Trial 3 Hari Aktif ({planState.trialDaysRemaining} hari tersisa)
-                </>
-              ) : (
-                <>
-                  <Crown className="h-3.5 w-3.5 text-amber-500" /> Status Paket Pro Anda
-                </>
-              )}
-            </p>
-            {myMemberships.length > 0 ? (
-              <div className="flex flex-wrap gap-2">
-                {myMemberships.map((um) => (
-                  <span
-                    key={um.id}
-                    className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-bold bg-amber-500/10 text-amber-700 dark:text-amber-300 border border-amber-500/25"
-                  >
-                    {um.membership_plans?.name || 'Paket Pro'}
-                    <span className="text-[10px] opacity-80">
-                      ({um.expires_at
-                        ? `s.d. ${new Date(um.expires_at).toLocaleDateString('id-ID', { day: 'numeric', month: 'short', year: 'numeric' })}`
-                        : 'Selamanya'})
+      {/* Active Memberships / Trial Status + Global Program Switcher */}
+      <Card className="bg-card border-border shadow-sm rounded-2xl overflow-hidden">
+        <CardContent className="p-4 sm:p-5 space-y-4">
+          <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
+            <div className="space-y-1.5">
+              <p className="text-xs font-extrabold uppercase tracking-wider text-muted-foreground flex items-center gap-1.5">
+                {planState.tier === 'TRIAL' ? (
+                  <>
+                    <Clock className="h-3.5 w-3.5 text-indigo-500" /> Masa Trial 3 Hari Aktif ({planState.trialDaysRemaining} hari tersisa)
+                  </>
+                ) : (
+                  <>
+                    <Crown className="h-3.5 w-3.5 text-amber-500" /> Status Paket Pro Anda
+                  </>
+                )}
+              </p>
+              {myMemberships.length > 0 ? (
+                <div className="flex flex-wrap gap-2">
+                  {myMemberships.map((um) => (
+                    <span
+                      key={um.id}
+                      className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-bold bg-amber-500/10 text-amber-700 dark:text-amber-300 border border-amber-500/25"
+                    >
+                      {um.membership_plans?.name || 'Paket Pro'}
+                      <span className="text-[10px] opacity-80">
+                        ({um.expires_at
+                          ? `s.d. ${new Date(um.expires_at).toLocaleDateString('id-ID', { day: 'numeric', month: 'short', year: 'numeric' })}`
+                          : 'Selamanya'})
+                      </span>
                     </span>
+                  ))}
+                </div>
+              ) : planState.tier === 'TRIAL' ? (
+                <p className="text-sm font-semibold text-foreground">
+                  Semua materi, latihan soal, Drill Mode, dan tryout terbuka hingga{' '}
+                  <span className="text-indigo-600 dark:text-indigo-400 font-bold">
+                    {planState.trialEndsAt
+                      ? new Date(planState.trialEndsAt).toLocaleDateString('id-ID', {
+                          day: 'numeric',
+                          month: 'short',
+                          year: 'numeric',
+                          hour: '2-digit',
+                          minute: '2-digit',
+                        })
+                      : '3 hari'}
                   </span>
-                ))}
-              </div>
-            ) : planState.tier === 'TRIAL' ? (
-              <p className="text-sm font-semibold text-foreground">
-                Semua materi, latihan soal, Drill Mode, dan tryout terbuka hingga{' '}
-                <span className="text-indigo-600 dark:text-indigo-400 font-bold">
-                  {planState.trialEndsAt
-                    ? new Date(planState.trialEndsAt).toLocaleDateString('id-ID', {
-                        day: 'numeric',
-                        month: 'short',
-                        year: 'numeric',
-                        hour: '2-digit',
-                        minute: '2-digit',
-                      })
-                    : '3 hari'}
-                </span>
-                . Upgrade ke Pro sebelum masa Trial berakhir agar akses program pilihan Anda tetap terbuka.
-              </p>
-            ) : planState.tier === 'PRO' ? (
-              <p className="text-sm font-semibold text-foreground">Akses Pro Aktif (SKD)</p>
-            ) : (
-              <p className="text-sm font-semibold text-foreground">
-                {expiredMemberships.length > 0
-                  ? 'Masa aktif paket Pro Anda telah berakhir. Perpanjang atau pilih paket Pro untuk membuka kembali akses belajar.'
-                  : 'Masa Trial 3 hari telah berakhir dan semua konten terkunci. Upgrade ke paket Pro sesuai kebutuhan Anda.'}
-              </p>
-            )}
+                  . Upgrade ke Pro sebelum masa Trial berakhir agar akses program pilihan Anda tetap terbuka.
+                </p>
+              ) : planState.tier === 'PRO' ? (
+                <p className="text-sm font-semibold text-foreground">Akses Pro Aktif (SKD)</p>
+              ) : (
+                <p className="text-sm font-semibold text-foreground">
+                  {expiredMemberships.length > 0
+                    ? 'Masa aktif paket Pro Anda telah berakhir. Perpanjang atau pilih paket Pro untuk membuka kembali akses belajar.'
+                    : 'Masa Trial 3 hari telah berakhir dan semua konten terkunci. Upgrade ke paket Pro sesuai kebutuhan Anda.'}
+                </p>
+              )}
+            </div>
+            <Link href="/profil?tab=paket" className="shrink-0">
+              <Button variant="outline" size="sm" className="font-bold rounded-xl border-amber-500/30 text-amber-600 dark:text-amber-400 hover:bg-amber-500/10">
+                {myMemberships.length > 0 ? 'Kelola / Tambah Paket' : 'Upgrade ke Pro'} <ChevronRight className="h-4 w-4 ml-1" />
+              </Button>
+            </Link>
           </div>
-          <Link href="/profil?tab=paket" className="shrink-0">
-            <Button variant="outline" size="sm" className="font-bold rounded-xl border-amber-500/30 text-amber-600 dark:text-amber-400 hover:bg-amber-500/10">
-              {myMemberships.length > 0 ? 'Kelola / Tambah Paket' : 'Upgrade ke Pro'} <ChevronRight className="h-4 w-4 ml-1" />
-            </Button>
-          </Link>
+
+          {isPremium && accessiblePrograms.length > 0 && (
+            <div className="pt-3 border-t border-border/60 flex flex-col lg:flex-row lg:items-center justify-between gap-3">
+              <div className="flex flex-wrap items-center gap-2">
+                <span className="text-[11px] font-bold uppercase tracking-wider text-muted-foreground flex items-center gap-1 mr-1">
+                  <Layers className="h-3.5 w-3.5 text-indigo-500" /> Fokus Program:
+                </span>
+                {accessiblePrograms.length > 1 && (
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant={effectiveWorkspaceScope === 'ALL' ? 'default' : 'outline'}
+                    onClick={() => setSelectedWorkspaceScope('ALL')}
+                    className="h-8 px-3 rounded-lg text-xs font-bold"
+                  >
+                    Semua Aktif
+                  </Button>
+                )}
+                {accessiblePrograms.map((prog) => (
+                  <Button
+                    key={prog.id}
+                    type="button"
+                    size="sm"
+                    variant={effectiveWorkspaceScope === prog.id ? 'default' : 'outline'}
+                    onClick={() => setSelectedWorkspaceScope(prog.id)}
+                    className="h-8 px-3 rounded-lg text-xs font-bold"
+                  >
+                    {prog.name}
+                  </Button>
+                ))}
+                {lockedPrograms.length > 0 && (
+                  <Link
+                    href="/profil?tab=paket"
+                    className="text-[11px] font-bold text-amber-600 dark:text-amber-400 hover:underline px-2"
+                  >
+                    + {lockedPrograms.length} Program Terkunci (Upgrade)
+                  </Link>
+                )}
+              </div>
+
+              {/* Quick action shortcuts scoped to active program */}
+              <div className="flex flex-wrap items-center gap-2 shrink-0">
+                <Link href={activeWorkspaceProgram ? `/materi?programId=${activeWorkspaceProgram.id}` : '/materi'}>
+                  <Button type="button" size="sm" variant="outline" className="h-8 px-3 rounded-lg text-xs font-bold gap-1.5">
+                    <BookOpen className="h-3.5 w-3.5 text-indigo-500" /> Materi
+                  </Button>
+                </Link>
+                <Link href={activeWorkspaceProgram ? `/latihan?programId=${activeWorkspaceProgram.id}` : '/latihan'}>
+                  <Button type="button" size="sm" variant="outline" className="h-8 px-3 rounded-lg text-xs font-bold gap-1.5">
+                    <HelpCircle className="h-3.5 w-3.5 text-emerald-500" /> Latihan
+                  </Button>
+                </Link>
+                <Link href={activeWorkspaceProgram ? `/tryout?programId=${activeWorkspaceProgram.id}` : '/tryout'}>
+                  <Button type="button" size="sm" variant="outline" className="h-8 px-3 rounded-lg text-xs font-bold gap-1.5">
+                    <Award className="h-3.5 w-3.5 text-amber-500" /> Tryout
+                  </Button>
+                </Link>
+              </div>
+            </div>
+          )}
         </CardContent>
       </Card>
 
@@ -547,7 +732,15 @@ export default function DashboardPage() {
             </div>
             <div>
               <p className="text-xs font-semibold text-muted-foreground uppercase">Skor Tertinggi</p>
-              <h3 className="text-2xl font-black text-foreground mt-1">{maxScore || '-'} / 550</h3>
+              <h3 className="text-2xl font-black text-foreground mt-1">
+                {maxScore
+                  ? scopedMaxScaleInfo.uniformMax
+                    ? `${maxScore} / ${scopedMaxScaleInfo.uniformMax}`
+                    : `${maxScore} Poin`
+                  : scopedMaxScaleInfo.uniformMax
+                    ? `- / ${scopedMaxScaleInfo.uniformMax}`
+                    : '-'}
+              </h3>
             </div>
           </CardContent>
         </Card>
@@ -573,7 +766,7 @@ export default function DashboardPage() {
 
           {/* Progress Materi Belajar Card */}
           <Card className="bg-card border-border shadow-sm overflow-hidden relative">
-            <CardHeader className="pb-3 border-b border-border/60 bg-muted/5 space-y-3">
+            <CardHeader className="pb-3 border-b border-border/60 bg-muted/5">
               <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
                 <div className="space-y-1">
                   <div className="flex items-center gap-2.5 flex-wrap">
@@ -581,51 +774,25 @@ export default function DashboardPage() {
                       <BookOpen className="h-5 w-5" />
                     </div>
                     <CardTitle className="text-base font-bold text-foreground">
-                      {activeProgressProgram
-                        ? `Progress Materi — ${activeProgressProgram.name}`
+                      {activeWorkspaceProgram
+                        ? `Progress Materi — ${activeWorkspaceProgram.name}`
                         : isPremium
                           ? 'Progress Materi — Paket Aktif Anda'
                           : 'Progress Materi Belajar'}
                     </CardTitle>
                   </div>
                   <CardDescription>
-                    {activeProgressProgram
-                      ? `Pantau ketuntasan modul pembelajaran dan kuis evaluasi pada paket ${activeProgressProgram.name}.`
+                    {activeWorkspaceProgram
+                      ? `Pantau ketuntasan modul pembelajaran dan kuis evaluasi pada paket ${activeWorkspaceProgram.name}.`
                       : 'Pantau ketuntasan modul pembelajaran sesuai paket keanggotaan yang aktif.'}
                   </CardDescription>
                 </div>
-                <Link href="/materi">
+                <Link href={activeWorkspaceProgram ? `/materi?programId=${activeWorkspaceProgram.id}` : '/materi'}>
                   <Button variant="outline" size="sm" className="font-bold text-xs border-border gap-1.5 h-9">
                     Buka Modul Belajar <ChevronRight className="h-4 w-4" />
                   </Button>
                 </Link>
               </div>
-
-              {isPremium && accessiblePrograms.length > 1 && (
-                <div className="flex flex-wrap gap-1.5 pt-1">
-                  <Button
-                    type="button"
-                    size="sm"
-                    variant={effectiveProgressScope === 'ALL' ? 'default' : 'outline'}
-                    onClick={() => setSelectedProgressProgramId('ALL')}
-                    className="h-7 px-3 rounded-lg text-[11px] font-bold"
-                  >
-                    Semua Aktif
-                  </Button>
-                  {accessiblePrograms.map((prog) => (
-                    <Button
-                      key={prog.id}
-                      type="button"
-                      size="sm"
-                      variant={effectiveProgressScope === prog.id ? 'default' : 'outline'}
-                      onClick={() => setSelectedProgressProgramId(prog.id)}
-                      className="h-7 px-3 rounded-lg text-[11px] font-bold"
-                    >
-                      {prog.name}
-                    </Button>
-                  ))}
-                </div>
-              )}
             </CardHeader>
 
             <div className="relative">
@@ -637,7 +804,7 @@ export default function DashboardPage() {
                 <div className="p-4 rounded-2xl bg-muted/30 border border-border/80 space-y-3">
                   <div className="flex justify-between items-center text-xs sm:text-sm font-bold">
                     <span className="text-foreground">
-                      {activeProgressProgram ? `Total Ketuntasan ${activeProgressProgram.name}` : 'Total Ketuntasan Paket Aktif'}
+                      {activeWorkspaceProgram ? `Total Ketuntasan ${activeWorkspaceProgram.name}` : 'Total Ketuntasan Paket Aktif'}
                     </span>
                     <span className="text-indigo-600 dark:text-indigo-400 font-extrabold text-sm sm:text-base">
                       {isPremium ? `${completedMaterialsCount} / ${totalMaterials} Modul (${overallMaterialPercent}%)` : '18 / 30 Modul (60%)'}
@@ -721,13 +888,13 @@ export default function DashboardPage() {
                 }`}>
                   <div className="p-4 border border-indigo-500/15 dark:border-indigo-500/30 bg-indigo-500/5 rounded-xl space-y-2">
                     <h4 className="font-bold text-foreground text-sm flex items-center gap-1.5 text-indigo-600 dark:text-indigo-400">
-                      Rekomendasi Utama: Pelajari {recommendations[lowestCategory].title}
+                      Rekomendasi Utama: Pelajari {smartRecommendation.title}
                     </h4>
                     <p className="text-xs text-muted-foreground leading-relaxed">
-                      {recommendations[lowestCategory].desc}
+                      {smartRecommendation.desc}
                     </p>
                     <div className="pt-2 flex flex-wrap gap-2">
-                      {recommendations[lowestCategory].topic.split(', ').map((topic, index) => (
+                      {smartRecommendation.topics.map((topic, index) => (
                         <span key={index} className="text-[10px] font-semibold px-2 py-0.5 rounded-full bg-muted border border-border text-muted-foreground">
                           {topic}
                         </span>
@@ -759,8 +926,25 @@ export default function DashboardPage() {
                     </div>
                   )}
 
-                  <div className="flex justify-end pt-2">
-                    <Link href="/materi">
+                  <div className="flex flex-wrap justify-end gap-2 pt-2">
+                    <Link
+                      href={
+                        activeWorkspaceProgram
+                          ? `/latihan?tab=drill&programId=${activeWorkspaceProgram.id}&categories=${encodeURIComponent(smartRecommendation.categoryCode)}`
+                          : `/latihan?tab=drill&categories=${encodeURIComponent(smartRecommendation.categoryCode)}`
+                      }
+                    >
+                      <Button variant="outline" className="font-bold h-10 px-4 text-xs rounded-xl">
+                        Latihan {smartRecommendation.categoryCode}
+                      </Button>
+                    </Link>
+                    <Link
+                      href={
+                        activeWorkspaceProgram
+                          ? `/materi?programId=${activeWorkspaceProgram.id}&category=${encodeURIComponent(smartRecommendation.categoryCode)}`
+                          : `/materi?category=${encodeURIComponent(smartRecommendation.categoryCode)}`
+                      }
+                    >
                       <Button className="bg-indigo-600 hover:bg-indigo-700 text-white font-bold h-10 px-5 text-sm flex items-center gap-2 shadow-sm rounded-xl transition-all duration-200">
                         Buka Modul Belajar <ChevronRight className="h-4 w-4" />
                       </Button>
@@ -778,7 +962,7 @@ export default function DashboardPage() {
                         <Lock className="h-4 w-4" />
                       </div>
                       <span className="text-xs sm:text-sm font-extrabold uppercase tracking-wider">
-                        Fitur Premium
+                        Terkunci — Upgrade ke Pro
                       </span>
                       <ChevronRight className="h-4 w-4 text-amber-600 dark:text-amber-400 group-hover:translate-x-1 transition-transform duration-300" />
                     </Link>
@@ -904,65 +1088,58 @@ export default function DashboardPage() {
         {/* Right Side: Profile Summary & Tips */}
         <div className="space-y-6">
 
-          {/* Performa per Kategori */}
+          {/* Performa per Kategori (Dinamis dari section_scores / SKD) */}
           <Card className="bg-card border-border shadow-sm overflow-hidden relative">
             <CardHeader className="pb-3 border-b border-border/60 bg-muted/5">
               <CardTitle className="text-base font-bold text-foreground flex items-center gap-2">
                 <BarChart2 className="h-5 w-5 text-indigo-600 dark:text-indigo-400" /> Analisis Performa Kategori
               </CardTitle>
-              <CardDescription>Rata-rata skor Anda dibandingkan passing grade.</CardDescription>
+              <CardDescription>
+                {activeWorkspaceProgram
+                  ? `Rata-rata skor kategori pada paket ${activeWorkspaceProgram.name}.`
+                  : 'Rata-rata skor Anda dibandingkan target kelulusan.'}
+              </CardDescription>
             </CardHeader>
             <div className="relative">
               <CardContent className={`p-6 space-y-4 transition-all duration-300 ${
                 !isPremium ? 'filter blur-[7px] select-none pointer-events-none opacity-40 grayscale-[20%]' : ''
               }`}>
-                {/* TWK */}
-                <div className="space-y-1.5">
-                  <div className="flex justify-between items-center text-xs">
-                    <span className="font-semibold text-foreground">TWK (Ambang Batas: 65)</span>
-                    <span className={`font-bold ${avgTwk >= 65 ? 'text-emerald-600 dark:text-emerald-400' : 'text-rose-500'}`}>
-                      {avgTwk} / 150 ({avgTwk >= 65 ? 'Lolos' : 'Belum Lolos'})
-                    </span>
+                {categoryPerformanceList.length > 0 ? (
+                  categoryPerformanceList.map((sec) => (
+                    <div key={sec.category} className="space-y-1.5">
+                      <div className="flex justify-between items-center text-xs gap-2">
+                        <span className="font-semibold text-foreground truncate">
+                          {sec.label}
+                          {sec.passingScore > 0 ? ` (Ambang: ${sec.passingScore})` : ''}
+                        </span>
+                        <span className={`font-bold shrink-0 ${sec.isPassed ? 'text-emerald-600 dark:text-emerald-400' : 'text-rose-500'}`}>
+                          {sec.avgScore} / {sec.avgMaxScore}
+                          {sec.passingScore > 0
+                            ? ` (${sec.isPassed ? 'Lolos' : 'Belum Lolos'})`
+                            : ` (${sec.percentOfMax}%)`}
+                        </span>
+                      </div>
+                      <div className="h-2 bg-muted rounded-full overflow-hidden">
+                        <div
+                          className={`h-full rounded-full transition-all duration-500 ${sec.isPassed ? 'bg-emerald-500' : 'bg-rose-500'}`}
+                          style={{ width: `${sec.percentOfMax}%` }}
+                        />
+                      </div>
+                    </div>
+                  ))
+                ) : (
+                  <div className="text-center py-6 space-y-3">
+                    <BarChart2 className="h-8 w-8 mx-auto text-muted-foreground/30" />
+                    <p className="text-xs text-muted-foreground">
+                      Belum ada tryout selesai{activeWorkspaceProgram ? ` untuk ${activeWorkspaceProgram.name}` : ''}.
+                    </p>
+                    <Link href={activeWorkspaceProgram ? `/tryout?programId=${activeWorkspaceProgram.id}` : '/tryout'}>
+                      <Button size="sm" variant="outline" className="text-xs font-bold rounded-xl">
+                        Mulai Tryout Sekarang
+                      </Button>
+                    </Link>
                   </div>
-                  <div className="h-2 bg-muted rounded-full overflow-hidden">
-                    <div 
-                      className={`h-full rounded-full transition-all duration-500 ${avgTwk >= 65 ? 'bg-emerald-500' : 'bg-rose-500'}`}
-                      style={{ width: `${(avgTwk / 150) * 100}%` }}
-                    />
-                  </div>
-                </div>
-
-                {/* TIU */}
-                <div className="space-y-1.5">
-                  <div className="flex justify-between items-center text-xs">
-                    <span className="font-semibold text-foreground">TIU (Ambang Batas: 80)</span>
-                    <span className={`font-bold ${avgTiu >= 80 ? 'text-emerald-600 dark:text-emerald-400' : 'text-rose-500'}`}>
-                      {avgTiu} / 175 ({avgTiu >= 80 ? 'Lolos' : 'Belum Lolos'})
-                    </span>
-                  </div>
-                  <div className="h-2 bg-muted rounded-full overflow-hidden">
-                    <div 
-                      className={`h-full rounded-full transition-all duration-500 ${avgTiu >= 80 ? 'bg-emerald-500' : 'bg-rose-500'}`}
-                      style={{ width: `${(avgTiu / 175) * 100}%` }}
-                    />
-                  </div>
-                </div>
-
-                {/* TKP */}
-                <div className="space-y-1.5">
-                  <div className="flex justify-between items-center text-xs">
-                    <span className="font-semibold text-foreground">TKP (Ambang Batas: 166)</span>
-                    <span className={`font-bold ${avgTkp >= 166 ? 'text-emerald-600 dark:text-emerald-400' : 'text-rose-500'}`}>
-                      {avgTkp} / 225 ({avgTkp >= 166 ? 'Lolos' : 'Belum Lolos'})
-                    </span>
-                  </div>
-                  <div className="h-2 bg-muted rounded-full overflow-hidden">
-                    <div 
-                      className={`h-full rounded-full transition-all duration-500 ${avgTkp >= 166 ? 'bg-emerald-500' : 'bg-rose-500'}`}
-                      style={{ width: `${(avgTkp / 225) * 100}%` }}
-                    />
-                  </div>
-                </div>
+                )}
               </CardContent>
 
               {!isPremium && (
@@ -975,7 +1152,7 @@ export default function DashboardPage() {
                       <Lock className="h-4 w-4" />
                     </div>
                     <span className="text-xs sm:text-sm font-extrabold uppercase tracking-wider">
-                      Fitur Premium
+                      Terkunci — Upgrade ke Pro
                     </span>
                     <ChevronRight className="h-4 w-4 text-amber-600 dark:text-amber-400 group-hover:translate-x-1 transition-transform duration-300" />
                   </Link>
@@ -1004,8 +1181,8 @@ export default function DashboardPage() {
                 ) : (
                   <div className="w-full relative">
                     <svg viewBox={`0 0 ${svgWidth} ${svgHeight}`} className="w-full h-auto overflow-visible">
-                      {/* Grid Lines */}
-                      {[100, 200, 300, 400, 500].map((gridScore) => {
+                      {/* Dynamic Grid Lines */}
+                      {chartGridValues.map((gridScore) => {
                         const y = paddingY + chartHeight - (gridScore / maxScoreScale) * chartHeight;
                         return (
                           <g key={gridScore}>
@@ -1098,7 +1275,7 @@ export default function DashboardPage() {
                       <Lock className="h-4 w-4" />
                     </div>
                     <span className="text-xs sm:text-sm font-extrabold uppercase tracking-wider">
-                      Fitur Premium
+                      Terkunci — Upgrade ke Pro
                     </span>
                     <ChevronRight className="h-4 w-4 text-amber-600 dark:text-amber-400 group-hover:translate-x-1 transition-transform duration-300" />
                   </Link>
@@ -1116,14 +1293,20 @@ export default function DashboardPage() {
             <CardContent>
               {isLoading ? (
                 <p className="text-muted-foreground text-sm">Memuat riwayat...</p>
-              ) : attempts.length === 0 ? (
+              ) : scopedAttempts.length === 0 ? (
                 <div className="text-center py-8">
                   <Award className="h-10 w-10 text-muted-foreground/40 mx-auto mb-2" />
-                  <p className="text-muted-foreground text-sm">Belum ada riwayat pengerjaan tryout.</p>
+                  <p className="text-muted-foreground text-sm">
+                    Belum ada riwayat pengerjaan tryout{activeWorkspaceProgram ? ` untuk ${activeWorkspaceProgram.name}` : ''}.
+                  </p>
                 </div>
               ) : (
                 <div className="space-y-3">
-                  {attempts.slice(0, 5).map((attempt) => (
+                  {scopedAttempts.slice(0, 5).map((attempt) => {
+                    const attemptProg = attempt.packages?.program_id
+                      ? programsById.get(attempt.packages.program_id)
+                      : programs[0];
+                    return (
                     <div 
                       key={attempt.id} 
                       className="p-3.5 border border-border bg-muted/20 hover:bg-muted/40 rounded-xl flex justify-between items-center transition-all duration-200"
@@ -1131,6 +1314,11 @@ export default function DashboardPage() {
                       <div className="min-w-0 pr-2">
                         <h4 className="text-xs font-bold text-foreground truncate">{attempt.packages?.title || 'Paket Ujian'}</h4>
                         <div className="flex items-center gap-2 mt-1.5 flex-wrap">
+                          {attemptProg && (
+                            <span className="text-[9px] font-bold px-1.5 py-0.5 rounded bg-indigo-500/10 text-indigo-600 dark:text-indigo-400 border border-indigo-500/20 shrink-0">
+                              {attemptProg.code}
+                            </span>
+                          )}
                           {attempt.status === 'KELUAR' ? (
                             <span className="text-[9px] font-bold px-1.5 py-0.5 rounded bg-slate-500/10 text-slate-600 dark:text-slate-400 border border-slate-500/20 shrink-0">
                               KELUAR
@@ -1171,7 +1359,7 @@ export default function DashboardPage() {
                         )}
                       </div>
                     </div>
-                  ))}
+                  )})}
                 </div>
               )}
             </CardContent>

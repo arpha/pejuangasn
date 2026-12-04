@@ -70,8 +70,12 @@ export default function MaterialsPage() {
 
   useEffect(() => {
     const categoryParam = searchParams.get('category');
+    const programIdParam = searchParams.get('programId');
     if (categoryParam) {
       setActiveTab(categoryParam);
+    }
+    if (programIdParam) {
+      setSelectedProgramId(programIdParam);
     }
   }, [searchParams]);
 

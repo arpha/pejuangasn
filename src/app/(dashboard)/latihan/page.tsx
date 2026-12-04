@@ -82,12 +82,15 @@ export default function LatihanSoalPage() {
     enabled: isPracticing && !!profile?.id,
   });
 
-  // Default selectedProgramId to first program (SKD) when loaded
+  // Default selectedProgramId from URL or first program when loaded
   useEffect(() => {
-    if (!selectedProgramId && programs.length > 0) {
+    const programIdParam = searchParams.get('programId');
+    if (programIdParam && programs.some((p) => p.id === programIdParam)) {
+      setSelectedProgramId(programIdParam);
+    } else if (!selectedProgramId && programs.length > 0) {
       setSelectedProgramId(programs[0].id);
     }
-  }, [programs, selectedProgramId]);
+  }, [programs, selectedProgramId, searchParams]);
 
   const activeProgram = programs.find((p) => p.id === selectedProgramId) || programs[0];
   const isSkdProgram = !activeProgram || activeProgram.group_type === 'SKD';

@@ -1,8 +1,8 @@
 'use client';
 
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { useQuery, useMutation } from '@tanstack/react-query';
-import { useRouter } from 'next/navigation';
+import { useRouter, useSearchParams } from 'next/navigation';
 import Link from 'next/link';
 import { Award, Lock, Crown, Loader2, Play, Calendar, DollarSign, CheckCircle2, Clock, BookOpen } from 'lucide-react';
 import { toast } from 'sonner';
@@ -46,9 +46,17 @@ const fallbackPackages: Package[] = [
 
 export default function TryoutsPage() {
   const router = useRouter();
+  const searchParams = useSearchParams();
   const { profile } = useAuthStore();
   const { programs, programsById, canAccessProgram } = useProgramAccess();
   const [selectedProgramId, setSelectedProgramId] = useState<string>('ALL');
+
+  useEffect(() => {
+    const programIdParam = searchParams.get('programId');
+    if (programIdParam) {
+      setSelectedProgramId(programIdParam);
+    }
+  }, [searchParams]);
 
   const { data: dbPackages = [], isLoading } = useQuery<Package[]>({
     queryKey: ['packages'],
