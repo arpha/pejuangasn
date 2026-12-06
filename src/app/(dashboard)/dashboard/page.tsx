@@ -568,7 +568,7 @@ export default function DashboardPage() {
       <div className="flex flex-col md:flex-row md:items-center md:justify-between gap-4">
         <div>
           <h1 className="text-3xl font-extrabold text-foreground tracking-tight">Selamat Datang, {profile?.full_name}!</h1>
-          <p className="text-muted-foreground">Berikut adalah rangkuman performa dan aktivitas belajar ASN Anda.</p>
+          <p className="text-muted-foreground">Berikut adalah rangkuman performa dan aktivitas belajar Kelas Kuy Anda.</p>
         </div>
       </div>
 

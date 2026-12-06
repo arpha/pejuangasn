@@ -196,7 +196,7 @@ export default function MaterialsPage() {
             Materi Pembelajaran
           </h1>
           <p className="text-muted-foreground text-sm max-w-xl">
-            Modul pembelajaran resmi terstruktur untuk memperdalam pemahaman materi sesuai kisi-kisi seleksi ASN.
+            Modul pembelajaran resmi terstruktur untuk memperdalam pemahaman materi sesuai dengan kisi-kisi resmi.
           </p>
         </div>
 
