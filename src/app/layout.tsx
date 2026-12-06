@@ -1,4 +1,5 @@
 import type { Metadata } from "next";
+import Script from "next/script";
 import { Inter, Plus_Jakarta_Sans } from "next/font/google";
 import "./globals.css";
 import "katex/dist/katex.min.css";
@@ -87,11 +88,40 @@ export default function RootLayout({
 }: Readonly<{
   children: React.ReactNode;
 }>) {
+  const gaMeasurementId = process.env.NEXT_PUBLIC_GA_MEASUREMENT_ID || "GTM-M6DG5BNZ";
+  const isGtmTag = gaMeasurementId.startsWith("GTM-");
+
   return (
     <html lang="id" suppressHydrationWarning>
       <body
         className={`${plusJakartaSans.variable} ${inter.variable} antialiased min-h-screen bg-background text-foreground transition-colors duration-300 font-sans`}
       >
+        {gaMeasurementId && (
+          <>
+            <Script
+              src={
+                isGtmTag
+                  ? `https://www.googletagmanager.com/gtm.js?id=${gaMeasurementId}`
+                  : `https://www.googletagmanager.com/gtag/js?id=${gaMeasurementId}`
+              }
+              strategy="afterInteractive"
+            />
+            <Script id="google-analytics" strategy="afterInteractive">
+              {isGtmTag
+                ? `
+                  window.dataLayer = window.dataLayer || [];
+                  function gtag(){dataLayer.push(arguments);}
+                  gtag('js', new Date());
+                `
+                : `
+                  window.dataLayer = window.dataLayer || [];
+                  function gtag(){dataLayer.push(arguments);}
+                  gtag('js', new Date());
+                  gtag('config', '${gaMeasurementId}');
+                `}
+            </Script>
+          </>
+        )}
         <Providers>
           {children}
         </Providers>
