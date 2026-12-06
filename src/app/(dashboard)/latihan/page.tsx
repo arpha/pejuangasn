@@ -19,7 +19,8 @@ import {
   Crown,
   Sparkles,
   ArrowRight,
-  Lock
+  Lock,
+  PenTool
 } from 'lucide-react';
 import Link from 'next/link';
 import { toast } from 'sonner';
@@ -34,6 +35,7 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { Label } from '@/components/ui/label';
 import { Question } from '@/types';
 import MathText from '@/components/MathText';
+import Scratchpad from '@/components/Scratchpad';
 import { useStudyTracker } from '@/hooks/useStudyTracker';
 
 export default function LatihanSoalPage() {
@@ -46,6 +48,7 @@ export default function LatihanSoalPage() {
   const [currentIndex, setCurrentIndex] = useState(0);
   const [selectedOption, setSelectedOption] = useState<string | null>(null);
   const [checked, setChecked] = useState(false);
+  const [showScratchpad, setShowScratchpad] = useState(false);
   
   // Results tracking
   const [correctCount, setCorrectCount] = useState(0);
@@ -908,9 +911,22 @@ export default function LatihanSoalPage() {
           {/* Question Card */}
           <Card className="bg-card border-border shadow-md rounded-2xl overflow-hidden">
             <CardHeader className="pb-4">
-              <div className="flex justify-between items-center text-xs font-bold text-muted-foreground tracking-wider">
+              <div className="flex justify-between items-center text-xs font-bold text-muted-foreground tracking-wider gap-2">
                 <span>PERTANYAAN</span>
-                <span>{currentIndex + 1} DARI {activeQuestions.length}</span>
+                <div className="flex items-center gap-2.5">
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant={showScratchpad ? 'default' : 'outline'}
+                    onClick={() => setShowScratchpad((prev) => !prev)}
+                    className={`h-7 px-2.5 text-[11px] font-bold rounded-lg gap-1 ${
+                      showScratchpad ? 'bg-indigo-600 hover:bg-indigo-700 text-white' : ''
+                    }`}
+                  >
+                    <PenTool className="h-3 w-3" /> {showScratchpad ? 'Tutup Coretan' : 'Coretan'}
+                  </Button>
+                  <span>{currentIndex + 1} DARI {activeQuestions.length}</span>
+                </div>
               </div>
               <div className="w-full bg-muted h-1.5 rounded-full mt-2 overflow-hidden">
                 <div 
@@ -987,6 +1003,14 @@ export default function LatihanSoalPage() {
                   );
                 })}
               </div>
+
+              {showScratchpad && (
+                <Scratchpad
+                  sessionKey={`latihan-${activeProgram?.id || 'default'}`}
+                  questionKey={currentQuestion.id || String(currentIndex)}
+                  onClose={() => setShowScratchpad(false)}
+                />
+              )}
               
               {/* Explanation Box */}
               {checked && (

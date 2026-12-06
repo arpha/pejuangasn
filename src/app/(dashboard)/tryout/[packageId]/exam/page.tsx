@@ -10,7 +10,8 @@ import {
   Clock, 
   Flag, 
   HelpCircle, 
-  Loader2 
+  Loader2,
+  PenTool
 } from 'lucide-react';
 import { toast } from 'sonner';
 
@@ -23,6 +24,7 @@ import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardFooter, CardHeader } from '@/components/ui/card';
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle, DialogTrigger } from '@/components/ui/dialog';
 import MathText from '@/components/MathText';
+import Scratchpad from '@/components/Scratchpad';
 
 export default function CATExamPage() {
   const router = useRouter();
@@ -47,6 +49,7 @@ export default function CATExamPage() {
 
   const [, setTabWarnings] = useState(0);
   const [isSubmitDialogOpen, setIsSubmitDialogOpen] = useState(false);
+  const [showScratchpad, setShowScratchpad] = useState(false);
   const [isAutoSubmitting, setIsAutoSubmitting] = useState(false);
   const [isSubmitted, setIsSubmitted] = useState(false);
   const isSubmittedRef = useRef(false);
@@ -368,7 +371,23 @@ export default function CATExamPage() {
 
           {/* Question Panel */}
           <Card className="bg-card border-border shadow-sm overflow-hidden min-h-[400px] flex flex-col justify-between">
-            <CardHeader className="border-b border-border/60 pb-6">
+            <CardHeader className="border-b border-border/60 pb-6 space-y-3">
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-xs font-bold text-muted-foreground uppercase tracking-wider">
+                  Soal {currentQuestionIndex + 1} / {questions.length}
+                </span>
+                <Button
+                  type="button"
+                  size="sm"
+                  variant={showScratchpad ? 'default' : 'outline'}
+                  onClick={() => setShowScratchpad((prev) => !prev)}
+                  className={`h-8 px-3 text-xs font-bold rounded-lg gap-1.5 ${
+                    showScratchpad ? 'bg-indigo-600 hover:bg-indigo-700 text-white' : ''
+                  }`}
+                >
+                  <PenTool className="h-3.5 w-3.5" /> {showScratchpad ? 'Tutup Coretan' : 'Buka Coretan'}
+                </Button>
+              </div>
               <div className="text-foreground text-base sm:text-lg leading-relaxed">
                 <MathText text={currentQuestion.question_text} />
               </div>
@@ -416,6 +435,15 @@ export default function CATExamPage() {
                   </button>
                 );
               })}
+
+              {showScratchpad && (
+                <Scratchpad
+                  sessionKey={`exam-${attemptId || packageId}`}
+                  questionKey={currentQuestion.id}
+                  onClose={() => setShowScratchpad(false)}
+                  className="mt-4"
+                />
+              )}
             </CardContent>
 
             {/* Navigation Actions Footer */}

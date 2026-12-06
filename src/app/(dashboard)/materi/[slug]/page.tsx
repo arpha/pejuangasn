@@ -18,7 +18,8 @@ import {
   HelpCircle, 
   AlertCircle,
   Lock,
-  Crown
+  Crown,
+  PenTool
 } from 'lucide-react';
 import { toast } from 'sonner';
 
@@ -30,6 +31,7 @@ import { Card, CardContent, CardFooter, CardHeader, CardTitle, CardDescription }
 import { Material, UserMaterialProgress, Question } from '@/types';
 import MarkdownRenderer from '@/components/MarkdownRenderer';
 import MathText from '@/components/MathText';
+import Scratchpad from '@/components/Scratchpad';
 import { useStudyTracker } from '@/hooks/useStudyTracker';
 
 // Fallbacks matching database.sql seed
@@ -114,6 +116,7 @@ export default function MaterialDetailPage() {
   const [quizCorrectCount, setQuizCorrectCount] = useState(0);
   const [quizFinished, setQuizFinished] = useState(false);
   const [isSaving, setIsSaving] = useState(false);
+  const [showScratchpad, setShowScratchpad] = useState(false);
 
   // Fetch material details
   const { data: material, isLoading: isMatLoading } = useQuery<Material | null>({
@@ -624,9 +627,22 @@ export default function MaterialDetailPage() {
             quizQuestions.length > 0 && quizQuestions[quizCurrentIndex] && (
               <Card className="bg-card border-border shadow-md rounded-2xl overflow-hidden">
                 <CardHeader className="pb-4">
-                  <div className="flex justify-between items-center text-xs font-bold text-muted-foreground tracking-wider">
+                  <div className="flex justify-between items-center text-xs font-bold text-muted-foreground tracking-wider gap-2">
                     <span>SOAL EVALUASI</span>
-                    <span>{quizCurrentIndex + 1} DARI {quizQuestions.length}</span>
+                    <div className="flex items-center gap-2.5">
+                      <Button
+                        type="button"
+                        size="sm"
+                        variant={showScratchpad ? 'default' : 'outline'}
+                        onClick={() => setShowScratchpad((prev) => !prev)}
+                        className={`h-7 px-2.5 text-[11px] font-bold rounded-lg gap-1 ${
+                          showScratchpad ? 'bg-indigo-600 hover:bg-indigo-700 text-white' : ''
+                        }`}
+                      >
+                        <PenTool className="h-3 w-3" /> {showScratchpad ? 'Tutup Coretan' : 'Coretan'}
+                      </Button>
+                      <span>{quizCurrentIndex + 1} DARI {quizQuestions.length}</span>
+                    </div>
                   </div>
                   <div className="w-full bg-muted h-1.5 rounded-full mt-2 overflow-hidden">
                     <div 
@@ -698,6 +714,14 @@ export default function MaterialDetailPage() {
                       );
                     })}
                   </div>
+
+                  {showScratchpad && (
+                    <Scratchpad
+                      sessionKey={`quiz-${activeMaterial.id}`}
+                      questionKey={quizQuestions[quizCurrentIndex].id || String(quizCurrentIndex)}
+                      onClose={() => setShowScratchpad(false)}
+                    />
+                  )}
                 </CardContent>
                 <CardFooter className="p-6 pt-4 border-t border-border/60 bg-muted/10 flex justify-end">
                   <Button 
