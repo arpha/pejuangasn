@@ -17,7 +17,6 @@ import {
   Flag,
   Brain,
   HeartHandshake,
-  Lock,
   HelpCircle,
   Layers
 } from 'lucide-react';
@@ -520,17 +519,7 @@ export default function DashboardPage() {
 
   // Reverse to get chronological order (oldest to newest)
   const chartAttempts = [...completedAttempts].slice(0, 5).reverse();
-
-  // Mock attempts untuk visual grafik di balik blur jika pengguna terkunci belum ada data
-  const effectiveChartAttempts = (!isPremium && chartAttempts.length < 2)
-    ? [
-        { score_total: 310, started_at: new Date(Date.now() - 4 * 86400000).toISOString() },
-        { score_total: 355, started_at: new Date(Date.now() - 3 * 86400000).toISOString() },
-        { score_total: 390, started_at: new Date(Date.now() - 2 * 86400000).toISOString() },
-        { score_total: 420, started_at: new Date(Date.now() - 1 * 86400000).toISOString() },
-        { score_total: 460, started_at: new Date().toISOString() },
-      ]
-    : chartAttempts;
+  const effectiveChartAttempts = chartAttempts;
 
   // Draw SVG lines/dots with dynamic score scale
   const svgWidth = 500;
@@ -539,7 +528,7 @@ export default function DashboardPage() {
   const paddingY = 30;
   const chartWidth = svgWidth - paddingX * 2;
   const chartHeight = svgHeight - paddingY * 2;
-  const maxScoreScale = !isPremium && chartAttempts.length < 2 ? 550 : scopedMaxScaleInfo.chartMaxScale;
+  const maxScoreScale = scopedMaxScaleInfo.chartMaxScale;
   const chartGridValues = [0.2, 0.4, 0.6, 0.8, 1].map((ratio) => Math.round(maxScoreScale * ratio));
 
   let pointsPath = '';
@@ -796,10 +785,7 @@ export default function DashboardPage() {
             </CardHeader>
 
             <div className="relative">
-              {/* Card Content - Blurred if Locked Account */}
-              <CardContent className={`p-6 space-y-6 transition-all duration-300 ${
-                !isPremium ? 'filter blur-[7px] select-none pointer-events-none opacity-40 grayscale-[20%]' : ''
-              }`}>
+              <CardContent className="p-6 space-y-6 transition-all duration-300">
                 {/* Overall Progress Bar */}
                 <div className="p-4 rounded-2xl bg-muted/30 border border-border/80 space-y-3">
                   <div className="flex justify-between items-center text-xs sm:text-sm font-bold">
@@ -807,13 +793,13 @@ export default function DashboardPage() {
                       {activeWorkspaceProgram ? `Total Ketuntasan ${activeWorkspaceProgram.name}` : 'Total Ketuntasan Paket Aktif'}
                     </span>
                     <span className="text-indigo-600 dark:text-indigo-400 font-extrabold text-sm sm:text-base">
-                      {isPremium ? `${completedMaterialsCount} / ${totalMaterials} Modul (${overallMaterialPercent}%)` : '18 / 30 Modul (60%)'}
+                      {`${completedMaterialsCount} / ${totalMaterials} Modul (${overallMaterialPercent}%)`}
                     </span>
                   </div>
                   <div className="h-3 bg-muted rounded-full overflow-hidden p-0.5 border border-border/40">
                     <div 
                       className="h-full bg-gradient-to-r from-indigo-600 via-indigo-500 to-emerald-500 rounded-full transition-all duration-700 shadow-sm"
-                      style={{ width: isPremium ? `${overallMaterialPercent}%` : '60%' }}
+                      style={{ width: `${overallMaterialPercent}%` }}
                     />
                   </div>
                 </div>
@@ -835,13 +821,13 @@ export default function DashboardPage() {
                             <IconComp className="h-3.5 w-3.5" /> {cat.code}
                           </span>
                           <span className="font-bold text-foreground">
-                            {isPremium ? `${cat.completed}/${cat.total} (${cat.percent}%)` : '6/10 (60%)'}
+                            {`${cat.completed}/${cat.total} (${cat.percent}%)`}
                           </span>
                         </div>
                         <div className="h-2 bg-muted rounded-full overflow-hidden">
                           <div
                             className={`h-full rounded-full transition-all duration-500 ${cat.style.bar}`}
-                            style={{ width: isPremium ? `${cat.percent}%` : '60%' }}
+                            style={{ width: `${cat.percent}%` }}
                           />
                         </div>
                         <p className="text-[11px] text-muted-foreground">{cat.subtitle}</p>
@@ -850,23 +836,6 @@ export default function DashboardPage() {
                   })}
                 </div>
               </CardContent>
-
-              {!isPremium && (
-                <div className="absolute inset-0 z-10 flex items-center justify-center p-4">
-                  <Link 
-                    href="/profil?tab=paket"
-                    className="group inline-flex items-center gap-3 px-6 py-3 rounded-full bg-amber-500/15 hover:bg-amber-500/25 dark:bg-amber-500/20 dark:hover:bg-amber-500/30 text-amber-700 dark:text-amber-300 border-2 border-amber-500/40 hover:border-amber-500/70 backdrop-blur-md shadow-xl shadow-amber-500/10 hover:shadow-amber-500/20 transition-all duration-300 transform hover:scale-105 active:scale-95 cursor-pointer"
-                  >
-                    <div className="p-1.5 rounded-full bg-amber-500/20 text-amber-600 dark:text-amber-400 group-hover:bg-amber-500 group-hover:text-white transition-colors">
-                      <Lock className="h-4 w-4 sm:h-5 sm:w-5" />
-                    </div>
-                    <span className="text-sm sm:text-base font-extrabold uppercase tracking-wider">
-                      Terkunci — Upgrade ke Pro
-                    </span>
-                    <ChevronRight className="h-4 w-4 text-amber-600 dark:text-amber-400 group-hover:translate-x-1 transition-transform duration-300" />
-                  </Link>
-                </div>
-              )}
             </div>
           </Card>
 
@@ -883,9 +852,7 @@ export default function DashboardPage() {
                 <CardDescription>Berdasarkan analisis hasil tryout terendah Anda.</CardDescription>
               </CardHeader>
               <div className="relative">
-                <CardContent className={`p-6 space-y-4 transition-all duration-300 ${
-                  !isPremium ? 'filter blur-[7px] select-none pointer-events-none opacity-40 grayscale-[20%]' : ''
-                }`}>
+                <CardContent className="p-6 space-y-4 transition-all duration-300">
                   <div className="p-4 border border-indigo-500/15 dark:border-indigo-500/30 bg-indigo-500/5 rounded-xl space-y-2">
                     <h4 className="font-bold text-foreground text-sm flex items-center gap-1.5 text-indigo-600 dark:text-indigo-400">
                       Rekomendasi Utama: Pelajari {smartRecommendation.title}
@@ -951,23 +918,6 @@ export default function DashboardPage() {
                     </Link>
                   </div>
                 </CardContent>
-
-                {!isPremium && (
-                  <div className="absolute inset-0 z-10 flex items-center justify-center p-4">
-                    <Link 
-                      href="/profil?tab=paket"
-                      className="group inline-flex items-center gap-2.5 px-5 py-2.5 rounded-full bg-amber-500/15 hover:bg-amber-500/25 dark:bg-amber-500/20 dark:hover:bg-amber-500/30 text-amber-700 dark:text-amber-300 border-2 border-amber-500/40 hover:border-amber-500/70 backdrop-blur-md shadow-xl shadow-amber-500/10 hover:shadow-amber-500/20 transition-all duration-300 transform hover:scale-105 active:scale-95 cursor-pointer"
-                    >
-                      <div className="p-1.5 rounded-full bg-amber-500/20 text-amber-600 dark:text-amber-400 group-hover:bg-amber-500 group-hover:text-white transition-colors">
-                        <Lock className="h-4 w-4" />
-                      </div>
-                      <span className="text-xs sm:text-sm font-extrabold uppercase tracking-wider">
-                        Terkunci — Upgrade ke Pro
-                      </span>
-                      <ChevronRight className="h-4 w-4 text-amber-600 dark:text-amber-400 group-hover:translate-x-1 transition-transform duration-300" />
-                    </Link>
-                  </div>
-                )}
               </div>
             </Card>
           )}
@@ -1101,9 +1051,7 @@ export default function DashboardPage() {
               </CardDescription>
             </CardHeader>
             <div className="relative">
-              <CardContent className={`p-6 space-y-4 transition-all duration-300 ${
-                !isPremium ? 'filter blur-[7px] select-none pointer-events-none opacity-40 grayscale-[20%]' : ''
-              }`}>
+              <CardContent className="p-6 space-y-4 transition-all duration-300">
                 {categoryPerformanceList.length > 0 ? (
                   categoryPerformanceList.map((sec) => (
                     <div key={sec.category} className="space-y-1.5">
@@ -1141,23 +1089,6 @@ export default function DashboardPage() {
                   </div>
                 )}
               </CardContent>
-
-              {!isPremium && (
-                <div className="absolute inset-0 z-10 flex items-center justify-center p-4">
-                  <Link 
-                    href="/profil?tab=paket"
-                    className="group inline-flex items-center gap-2.5 px-5 py-2.5 rounded-full bg-amber-500/15 hover:bg-amber-500/25 dark:bg-amber-500/20 dark:hover:bg-amber-500/30 text-amber-700 dark:text-amber-300 border-2 border-amber-500/40 hover:border-amber-500/70 backdrop-blur-md shadow-xl shadow-amber-500/10 hover:shadow-amber-500/20 transition-all duration-300 transform hover:scale-105 active:scale-95 cursor-pointer"
-                  >
-                    <div className="p-1.5 rounded-full bg-amber-500/20 text-amber-600 dark:text-amber-400 group-hover:bg-amber-500 group-hover:text-white transition-colors">
-                      <Lock className="h-4 w-4" />
-                    </div>
-                    <span className="text-xs sm:text-sm font-extrabold uppercase tracking-wider">
-                      Terkunci — Upgrade ke Pro
-                    </span>
-                    <ChevronRight className="h-4 w-4 text-amber-600 dark:text-amber-400 group-hover:translate-x-1 transition-transform duration-300" />
-                  </Link>
-                </div>
-              )}
             </div>
           </Card>
 
@@ -1170,10 +1101,8 @@ export default function DashboardPage() {
               <CardDescription>Grafik nilai dari 5 tryout terakhir.</CardDescription>
             </CardHeader>
             <div className="relative">
-              <CardContent className={`flex items-center justify-center p-4 min-h-[220px] transition-all duration-300 ${
-                !isPremium ? 'filter blur-[7px] select-none pointer-events-none opacity-40 grayscale-[20%]' : ''
-              }`}>
-                {chartAttempts.length < 2 && isPremium ? (
+              <CardContent className="flex items-center justify-center p-4 min-h-[220px] transition-all duration-300">
+                {chartAttempts.length < 2 ? (
                   <div className="text-center py-8 text-muted-foreground text-xs">
                     <TrendingUp className="h-8 w-8 mx-auto mb-2 text-muted-foreground/30" />
                     Selesaikan minimal 2 tryout untuk melihat grafik tren skor Anda.
@@ -1264,23 +1193,6 @@ export default function DashboardPage() {
                   </div>
                 )}
               </CardContent>
-
-              {!isPremium && (
-                <div className="absolute inset-0 z-10 flex items-center justify-center p-4">
-                  <Link 
-                    href="/profil?tab=paket"
-                    className="group inline-flex items-center gap-2.5 px-5 py-2.5 rounded-full bg-amber-500/15 hover:bg-amber-500/25 dark:bg-amber-500/20 dark:hover:bg-amber-500/30 text-amber-700 dark:text-amber-300 border-2 border-amber-500/40 hover:border-amber-500/70 backdrop-blur-md shadow-xl shadow-amber-500/10 hover:shadow-amber-500/20 transition-all duration-300 transform hover:scale-105 active:scale-95 cursor-pointer"
-                  >
-                    <div className="p-1.5 rounded-full bg-amber-500/20 text-amber-600 dark:text-amber-400 group-hover:bg-amber-500 group-hover:text-white transition-colors">
-                      <Lock className="h-4 w-4" />
-                    </div>
-                    <span className="text-xs sm:text-sm font-extrabold uppercase tracking-wider">
-                      Terkunci — Upgrade ke Pro
-                    </span>
-                    <ChevronRight className="h-4 w-4 text-amber-600 dark:text-amber-400 group-hover:translate-x-1 transition-transform duration-300" />
-                  </Link>
-                </div>
-              )}
             </div>
           </Card>
 

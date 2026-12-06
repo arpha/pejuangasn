@@ -9,6 +9,7 @@ import {
 import { Button } from '@/components/ui/button';
 import { ThemeToggle } from '@/components/theme-toggle';
 import { Logo } from '@/components/logo';
+import { getSiteUrl } from '@/lib/site-url';
 import type { MembershipPlan, Program } from '@/types';
 
 export const revalidate = 60;
@@ -218,8 +219,38 @@ export default async function Home() {
     },
   ];
 
+  const siteUrl = getSiteUrl();
+  const structuredData = {
+    '@context': 'https://schema.org',
+    '@graph': [
+      {
+        '@type': 'WebSite',
+        name: 'KelasKuy',
+        url: siteUrl,
+        inLanguage: 'id-ID',
+        description:
+          'Platform belajar dan simulasi tryout CAT SKD CPNS, PPPK, Tes Kedinasan, Rekrutmen Perusahaan, dan UTBK-SNBT.',
+      },
+      {
+        '@type': 'EducationalOrganization',
+        name: 'KelasKuy',
+        url: siteUrl,
+        logo: `${siteUrl}/logo-full.png`,
+        sameAs: [
+          'https://www.youtube.com/channel/UCVidkTCtsuvV0ZPThHOH4tg',
+          'https://www.instagram.com/kelas_kuy/',
+          'https://t.me/gruppejuanasn',
+        ],
+      },
+    ],
+  };
+
   return (
     <div className="relative min-h-screen bg-white dark:bg-[#090D16] text-foreground flex flex-col transition-colors duration-300 overflow-hidden">
+      <script
+        type="application/ld+json"
+        dangerouslySetInnerHTML={{ __html: JSON.stringify(structuredData) }}
+      />
 
       {/* Decorative ambient background */}
       <div className="absolute top-0 left-1/4 w-[600px] h-[600px] bg-indigo-500/5 dark:bg-indigo-600/8 rounded-full blur-[150px] pointer-events-none" />
