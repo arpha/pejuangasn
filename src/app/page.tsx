@@ -3,7 +3,7 @@ import { createClient } from '@supabase/supabase-js';
 import {
   BookOpen, GraduationCap, Award, CheckCircle2, ShieldCheck, ArrowRight,
   Users, Trophy, Star, BarChart3, Clock, Zap, Target, TrendingUp,
-  FileText, Share2, Crown, Sparkles, BookMarked, Brain, MessageSquare, Lock,
+  FileText, Share2, Crown, BookMarked, Brain, MessageSquare, Lock,
   Briefcase, Wallet, Layers
 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
@@ -250,11 +250,6 @@ export default async function Home() {
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-12 lg:gap-16 items-center">
           {/* Left Text */}
           <div className="lg:col-span-7 flex flex-col space-y-6 text-center lg:text-left">
-            <div className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full text-xs font-bold bg-indigo-500/10 text-indigo-600 dark:text-indigo-400 border border-indigo-500/20 self-center lg:self-start">
-              <Sparkles className="h-3.5 w-3.5" />
-              Persiapan CPNS, Kedinasan, Rekrutmen &amp; UTBK-SNBT
-            </div>
-
             <h1 className="text-4xl sm:text-5xl md:text-6xl font-black tracking-tight text-gray-900 dark:text-white leading-[1.1]">
               Taklukkan Seleksi Impian dengan Simulasi CAT{' '}
               <span className="text-indigo-600 dark:text-indigo-400">
@@ -669,7 +664,7 @@ export default async function Home() {
               {/* Social Media Links */}
               <div className="flex items-center gap-3 pt-2">
                 <a
-                  href="https://t.me/kawanasn"
+                  href="https://t.me/gruppejuanasn"
                   target="_blank"
                   rel="noopener noreferrer"
                   className="p-2.5 rounded-full border border-slate-200 dark:border-white/10 hover:border-sky-500 text-slate-500 dark:text-slate-400 hover:text-sky-500 hover:bg-sky-500/5 transition-all duration-300 hover:-translate-y-1 shadow-sm"
@@ -680,7 +675,7 @@ export default async function Home() {
                   </svg>
                 </a>
                 <a
-                  href="https://instagram.com/kawanasn"
+                  href="https://www.instagram.com/kelas_kuy/"
                   target="_blank"
                   rel="noopener noreferrer"
                   className="p-2.5 rounded-full border border-slate-200 dark:border-white/10 hover:border-rose-500 text-slate-500 dark:text-slate-400 hover:text-rose-500 hover:bg-rose-500/5 transition-all duration-300 hover:-translate-y-1 shadow-sm"
@@ -693,7 +688,7 @@ export default async function Home() {
                   </svg>
                 </a>
                 <a
-                  href="https://youtube.com/kawanasn"
+                  href="https://www.youtube.com/channel/UCVidkTCtsuvV0ZPThHOH4tg"
                   target="_blank"
                   rel="noopener noreferrer"
                   className="p-2.5 rounded-full border border-slate-200 dark:border-white/10 hover:border-red-500 text-slate-500 dark:text-slate-400 hover:text-red-500 hover:bg-red-500/5 transition-all duration-300 hover:-translate-y-1 shadow-sm"

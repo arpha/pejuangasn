@@ -40,7 +40,7 @@ export default function KontakPage() {
       title: 'Telegram Group',
       description: 'Gabung komunitas belajar nasional KelasKuy untuk berdiskusi soal dan info terkini seleksi CPNS.',
       actionText: 'Gabung Grup',
-      href: 'https://t.me/kawanasn',
+      href: 'https://t.me/gruppejuanasn',
       color: 'text-sky-600 dark:text-sky-400 bg-sky-500/10 hover:bg-sky-500/20',
     },
     {
@@ -54,7 +54,7 @@ export default function KontakPage() {
       title: 'Instagram Official',
       description: 'Ikuti tips harian, kuis singkat, info formasi terbaru, dan materi kisi-kisi terupdate.',
       actionText: 'Ikuti Instagram',
-      href: 'https://instagram.com/kawanasn',
+      href: 'https://www.instagram.com/kelas_kuy/',
       color: 'text-rose-600 dark:text-rose-400 bg-rose-500/10 hover:bg-rose-500/20',
     },
     {
@@ -66,7 +66,7 @@ export default function KontakPage() {
       title: 'YouTube Channel',
       description: 'Tonton video pembahasan soal, kupas tuntas kisi-kisi SKD, dan tips wawancara dari mentor.',
       actionText: 'Tonton Video',
-      href: 'https://youtube.com/kawanasn',
+      href: 'https://www.youtube.com/channel/UCVidkTCtsuvV0ZPThHOH4tg',
       color: 'text-red-600 dark:text-red-400 bg-red-500/10 hover:bg-red-500/20',
     },
   ];
