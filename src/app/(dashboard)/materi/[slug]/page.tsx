@@ -636,19 +636,30 @@ export default function MaterialDetailPage() {
                   </div>
                 </CardHeader>
                 <CardContent className="space-y-6 px-6 pb-6 pt-2">
-                  {/* Question text */}
-                  <div className="text-base text-foreground leading-relaxed font-semibold">
-                    <MathText text={quizQuestions[quizCurrentIndex].question_text} />
+                  {/* Question text & image */}
+                  <div className="space-y-3">
+                    <div className="text-base text-foreground leading-relaxed font-semibold">
+                      <MathText text={quizQuestions[quizCurrentIndex].question_text} />
+                    </div>
+                    {quizQuestions[quizCurrentIndex].image_url && (
+                      <div className="border border-border rounded-xl overflow-hidden max-h-80 w-full bg-muted/30 flex items-center justify-center p-2">
+                        <img
+                          src={quizQuestions[quizCurrentIndex].image_url}
+                          alt="Soal Bergambar"
+                          className="max-h-72 object-contain rounded-lg"
+                        />
+                      </div>
+                    )}
                   </div>
 
                   {/* Options */}
                   <div className="space-y-3">
                     {[
-                      { key: 'A', text: quizQuestions[quizCurrentIndex].option_a },
-                      { key: 'B', text: quizQuestions[quizCurrentIndex].option_b },
-                      { key: 'C', text: quizQuestions[quizCurrentIndex].option_c },
-                      { key: 'D', text: quizQuestions[quizCurrentIndex].option_d },
-                      { key: 'E', text: quizQuestions[quizCurrentIndex].option_e },
+                      { key: 'A', text: quizQuestions[quizCurrentIndex].option_a, imageUrl: quizQuestions[quizCurrentIndex].option_a_image_url },
+                      { key: 'B', text: quizQuestions[quizCurrentIndex].option_b, imageUrl: quizQuestions[quizCurrentIndex].option_b_image_url },
+                      { key: 'C', text: quizQuestions[quizCurrentIndex].option_c, imageUrl: quizQuestions[quizCurrentIndex].option_c_image_url },
+                      { key: 'D', text: quizQuestions[quizCurrentIndex].option_d, imageUrl: quizQuestions[quizCurrentIndex].option_d_image_url },
+                      { key: 'E', text: quizQuestions[quizCurrentIndex].option_e, imageUrl: quizQuestions[quizCurrentIndex].option_e_image_url },
                     ].map((opt) => {
                       const isSelected = quizAnswers[quizCurrentIndex] === opt.key;
                       
@@ -671,7 +682,18 @@ export default function MaterialDetailPage() {
                           }`}>
                             {opt.key}
                           </span>
-                          <span className="flex-1"><MathText text={opt.text} /></span>
+                          <span className="flex-1 flex flex-col gap-2">
+                            {opt.text && <span><MathText text={opt.text} /></span>}
+                            {opt.imageUrl && (
+                              <span className="border border-border rounded-lg overflow-hidden max-h-48 w-fit bg-muted flex items-center justify-center p-1">
+                                <img
+                                  src={opt.imageUrl}
+                                  alt={`Pilihan ${opt.key}`}
+                                  className="max-h-40 object-contain rounded"
+                                />
+                              </span>
+                            )}
+                          </span>
                         </button>
                       );
                     })}
