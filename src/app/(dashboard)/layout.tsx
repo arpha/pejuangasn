@@ -37,12 +37,11 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
   const [isMobileMenuOpen, setIsMobileMenuOpen] = useState(false);
   const [isSidebarCollapsed, setIsSidebarCollapsed] = useState(false);
   const [hasSynced, setHasSynced] = useState(false);
+  const publicRoutes = ['/blog', '/ketentuan-layanan', '/kebijakan-privasi', '/kontak'];
+  const isPublicRoute = publicRoutes.some(route => pathname.startsWith(route));
 
   useEffect(() => {
     // Client-side route protection
-    const publicRoutes = ['/blog', '/ketentuan-layanan', '/kebijakan-privasi', '/kontak'];
-    const isPublicRoute = publicRoutes.some(route => pathname.startsWith(route));
-    
     if (!loading && !profile && !isPublicRoute) {
       toast.error('Harap login terlebih dahulu');
       router.push('/login');
@@ -92,7 +91,7 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
       
       syncProfile();
     }
-  }, [profile, loading, router, setProfile, hasSynced]);
+  }, [profile, loading, isPublicRoute, router, setProfile, hasSynced]);
 
   const handleLogout = () => {
     logout();
@@ -113,7 +112,7 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
     menuItems.push({ name: 'Panel Admin', href: '/admin', icon: Shield });
   }
 
-  if (loading) {
+  if (loading && !isPublicRoute) {
     return (
       <div className="min-h-screen bg-background flex flex-col items-center justify-center">
         <div className="animate-spin rounded-full h-12 w-12 border-b-2 border-indigo-600 dark:border-indigo-400"></div>
@@ -123,8 +122,6 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
   }
 
   if (!profile) {
-    const publicRoutes = ['/blog', '/ketentuan-layanan', '/kebijakan-privasi', '/kontak'];
-    const isPublicRoute = publicRoutes.some(route => pathname.startsWith(route));
     if (!isPublicRoute) return null;
 
     return (

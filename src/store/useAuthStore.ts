@@ -21,6 +21,10 @@ export const useAuthStore = create<AuthState>()(
     }),
     {
       name: 'kawanasn-auth-session',
+      partialize: (state) => ({ profile: state.profile }),
+      onRehydrateStorage: () => (state) => {
+        state?.setLoading(false);
+      },
     }
   )
 );
