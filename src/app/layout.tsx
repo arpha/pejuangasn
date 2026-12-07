@@ -21,7 +21,7 @@ const siteUrl = getSiteUrl();
 export const metadata: Metadata = {
   metadataBase: new URL(siteUrl),
   title: {
-    default: "KelasKuy - Media Pembelajaran & Tryout CAT SKD CPNS, Kedinasan & UTBK",
+    default: "KelasKuy - Belajar & Tryout CAT CPNS, Kedinasan, UTBK",
     template: "%s | KelasKuy",
   },
   description:
@@ -40,15 +40,20 @@ export const metadata: Metadata = {
   authors: [{ name: "KelasKuy" }],
   creator: "KelasKuy",
   publisher: "KelasKuy",
-  alternates: {
-    canonical: "/",
+  icons: {
+    icon: [
+      { url: "/favicon.ico", sizes: "48x48" },
+      { url: "/icon.png", type: "image/png", sizes: "512x512" },
+    ],
+    shortcut: "/favicon.ico",
+    apple: "/apple-icon.png",
   },
   openGraph: {
     type: "website",
     locale: "id_ID",
     url: siteUrl,
     siteName: "KelasKuy",
-    title: "KelasKuy - Media Pembelajaran & Tryout CAT SKD CPNS, Kedinasan & UTBK",
+    title: "KelasKuy - Belajar & Tryout CAT CPNS, Kedinasan, UTBK",
     description:
       "Platform belajar dan simulasi tryout CAT SKD CPNS, PPPK, Tes Kedinasan, Rekrutmen Perusahaan, dan UTBK-SNBT terlengkap dengan materi terstruktur dan pembahasan detail.",
     images: [
@@ -62,7 +67,7 @@ export const metadata: Metadata = {
   },
   twitter: {
     card: "summary_large_image",
-    title: "KelasKuy - Media Pembelajaran & Tryout CAT SKD CPNS, Kedinasan & UTBK",
+    title: "KelasKuy - Belajar & Tryout CAT CPNS, Kedinasan, UTBK",
     description:
       "Platform belajar dan simulasi tryout CAT SKD CPNS, PPPK, Tes Kedinasan, Rekrutmen Perusahaan, dan UTBK-SNBT terlengkap.",
     images: ["/logo-full.png"],

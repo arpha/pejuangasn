@@ -1,3 +1,4 @@
+import type { Metadata } from 'next';
 import Link from 'next/link';
 import { createClient } from '@supabase/supabase-js';
 import {
@@ -13,6 +14,12 @@ import { getSiteUrl } from '@/lib/site-url';
 import type { MembershipPlan, Program } from '@/types';
 
 export const revalidate = 60;
+
+export const metadata: Metadata = {
+  alternates: {
+    canonical: '/',
+  },
+};
 
 export default async function Home() {
   let dbPlans: MembershipPlan[] = [];
@@ -235,7 +242,7 @@ export default async function Home() {
         '@type': 'EducationalOrganization',
         name: 'KelasKuy',
         url: siteUrl,
-        logo: `${siteUrl}/logo-full.png`,
+        logo: `${siteUrl}/logo.png`,
         sameAs: [
           'https://www.youtube.com/channel/UCVidkTCtsuvV0ZPThHOH4tg',
           'https://www.instagram.com/kelas_kuy/',
