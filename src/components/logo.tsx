@@ -13,7 +13,7 @@ export function LogoIcon({
   style,
   ...props
 }: LogoIconProps) {
-  const displaySize = Math.round(size * 1.25);
+  const displaySize = Math.round(size * 1.5);
   const sharedClass = cn("select-none shrink-0 object-contain rounded-xl", className);
 
   if (disableDarkInvert) {
@@ -77,7 +77,7 @@ export function Logo({
   disableDarkInvert?: boolean;
 }) {
   if (showText) {
-    const logoHeight = Math.max(28, size);
+    const logoHeight = Math.max(44, Math.round(size * 1.65));
     return (
       <span
         aria-label="KelasKuy"
