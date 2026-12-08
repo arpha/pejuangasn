@@ -288,9 +288,9 @@ export default async function Home() {
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-12 lg:gap-16 items-center">
           {/* Left Text */}
           <div className="lg:col-span-7 flex flex-col space-y-6 text-center lg:text-left">
-            <h1 className="text-4xl sm:text-5xl md:text-6xl font-black tracking-tight text-gray-900 dark:text-white leading-[1.1]">
+            <h1 className="text-4xl sm:text-5xl md:text-6xl font-black tracking-tight text-[#101B33] dark:text-white leading-[1.1]">
               Taklukkan Seleksi Impian dengan Simulasi CAT{' '}
-              <span className="text-indigo-600 dark:text-indigo-400">
+              <span className="text-amber-500 dark:text-amber-400">
                 KelasKuy
               </span>
             </h1>
@@ -426,9 +426,9 @@ export default async function Home() {
             <div className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full text-xs font-bold bg-indigo-500/10 text-indigo-600 dark:text-indigo-400 border border-indigo-500/20 mb-4">
               <Zap className="h-3.5 w-3.5" /> Fitur Lengkap
             </div>
-            <h2 className="text-3xl md:text-4xl font-black text-gray-900 dark:text-white tracking-tight">
+            <h2 className="text-3xl md:text-4xl font-black text-[#101B33] dark:text-white tracking-tight">
               Semua yang Anda Butuhkan untuk{' '}
-              <span className="text-indigo-600 dark:text-indigo-400">Lolos Seleksi</span>
+              <span className="text-amber-500 dark:text-amber-400">Lolos Seleksi</span>
             </h2>
             <p className="text-gray-500 dark:text-slate-400 mt-3 text-sm sm:text-base">
               Dari modul materi, latihan drill bertingkat, hingga simulasi CAT/CBT — KelasKuy menyediakan ekosistem persiapan seleksi yang terintegrasi.
