@@ -47,90 +47,90 @@
   --radius-3xl: calc(var(--radius) * 2.2);
   --radius-4xl: calc(var(--radius) * 2.6);
 
-  /* Brand Navy Palette (replaces default Indigo) */
-  --color-indigo-50: #f4f6fa;
-  --color-indigo-100: #e7edf3;
-  --color-indigo-200: #cedbe6;
-  --color-indigo-300: #a3bcd1;
-  --color-indigo-400: #7197b6;
-  --color-indigo-500: #4a779c;
-  --color-indigo-600: #23384e; /* Logo navy color */
-  --color-indigo-700: #1b2a3a;
-  --color-indigo-800: #131c26;
-  --color-indigo-900: #0b0f14;
-  --color-indigo-950: #06080b;
+  /* Brand Midnight Navy Palette (matched to logo #101B33) */
+  --color-indigo-50: #f1f4f9;
+  --color-indigo-100: #e2e8f3;
+  --color-indigo-200: #c5d2e6;
+  --color-indigo-300: #99b0d4;
+  --color-indigo-400: #6b8ac0;
+  --color-indigo-500: #39558a;
+  --color-indigo-600: #101b33; /* Logo navy color */
+  --color-indigo-700: #0c1528;
+  --color-indigo-800: #080f1e;
+  --color-indigo-900: #050a14;
+  --color-indigo-950: #03060c;
 
-  /* Brand Sand Palette (replaces default Purple) */
-  --color-purple-50: #fafaf9;
-  --color-purple-100: #f4f3f0;
-  --color-purple-200: #e6e4dc;
-  --color-purple-300: #ddd7c8; /* Logo sand background color */
-  --color-purple-400: #beb7a5;
-  --color-purple-500: #a39b88;
-  --color-purple-600: #887f6b;
-  --color-purple-700: #6e6555;
-  --color-purple-800: #544d40;
-  --color-purple-900: #3a352c;
-  --color-purple-950: #211e19;
+  /* Brand Amber Gold Palette (matched to logo #FBBF24) */
+  --color-purple-50: #fffbeb;
+  --color-purple-100: #fef3c7;
+  --color-purple-200: #fde68a;
+  --color-purple-300: #fcd34d;
+  --color-purple-400: #fbbf24; /* Logo gold color */
+  --color-purple-500: #f59e0b;
+  --color-purple-600: #d97706;
+  --color-purple-700: #b45309;
+  --color-purple-800: #92400e;
+  --color-purple-900: #78350f;
+  --color-purple-950: #451a03;
 }
 
 :root {
-  --background: hsl(43 24% 97%); /* Warm light sand background (#F7F5F0) */
-  --foreground: hsl(211 38% 18%); /* Soft brand navy for body text */
-  --card: hsl(0 0% 100%); /* Pure white cards for elegant contrast */
-  --card-foreground: hsl(211 38% 18%);
+  --background: hsl(210 40% 98%); /* Clean crisp off-white (#F8FAFC) */
+  --foreground: hsl(221 52% 13%); /* Logo midnight navy (#101B33) */
+  --card: hsl(0 0% 100%);
+  --card-foreground: hsl(221 52% 13%);
   --popover: hsl(0 0% 100%);
-  --popover-foreground: hsl(211 38% 18%);
-  --primary: hsl(211 38% 22%); /* Logo brand navy (#23384e) */
-  --primary-foreground: hsl(43 21% 96%); /* Cream text over navy */
-  --secondary: hsl(43 20% 91%);
-  --secondary-foreground: hsl(211 38% 22%);
-  --muted: hsl(43 15% 93%);
-  --muted-foreground: hsl(211 15% 45%);
-  --accent: hsl(43 20% 92%);
-  --accent-foreground: hsl(211 38% 22%);
+  --popover-foreground: hsl(221 52% 13%);
+  --primary: hsl(221 52% 13%); /* Logo midnight navy (#101B33) */
+  --primary-foreground: hsl(0 0% 100%);
+  --secondary: hsl(214 32% 94%);
+  --secondary-foreground: hsl(221 52% 13%);
+  --muted: hsl(214 25% 94%);
+  --muted-foreground: hsl(221 20% 44%);
+  --accent: hsl(45 93% 94%); /* Soft warm gold tint */
+  --accent-foreground: hsl(221 52% 13%);
   --destructive: hsl(0 84.2% 60.2%);
-  --border: hsl(43 15% 86%);
-  --input: hsl(43 15% 86%);
-  --ring: hsl(211 38% 22%);
+  --border: hsl(214 24% 88%);
+  --input: hsl(214 24% 88%);
+  --ring: hsl(221 52% 13%);
   --radius: 0.75rem;
-  --sidebar: hsl(43 20% 96%);
-  --sidebar-foreground: hsl(211 25% 30%);
-  --sidebar-primary: hsl(211 38% 22%);
-  --sidebar-primary-foreground: hsl(43 21% 96%);
-  --sidebar-accent: hsl(43 20% 91%);
-  --sidebar-accent-foreground: hsl(211 38% 22%);
-  --sidebar-border: hsl(43 15% 86%);
-  --sidebar-ring: hsl(211 38% 22%);
+  --sidebar: hsl(0 0% 100%);
+  --sidebar-foreground: hsl(221 35% 24%);
+  --sidebar-primary: hsl(221 52% 13%);
+  --sidebar-primary-foreground: hsl(0 0% 100%);
+  --sidebar-accent: hsl(45 93% 94%);
+  --sidebar-accent-foreground: hsl(221 52% 13%);
+  --sidebar-border: hsl(214 24% 89%);
+  --sidebar-ring: hsl(221 52% 13%);
 }
 
 .dark {
-  --background: hsl(211 35% 8%); /* Deep navy background (#0B131D) */
-  --foreground: hsl(43 20% 90%); /* Cream text (#EDEAE4) */
-  --card: hsl(211 35% 11%); /* Dark navy cards */
-  --card-foreground: hsl(43 20% 90%);
-  --popover: hsl(211 35% 11%);
-  --popover-foreground: hsl(43 20% 90%);
-  --primary: hsl(43 21% 83%); /* Logo sand color as primary in dark mode (#DDD7C8) */
-  --primary-foreground: hsl(211 35% 8%);
-  --secondary: hsl(211 25% 15%);
-  --secondary-foreground: hsl(43 21% 83%);
-  --muted: hsl(211 25% 15%);
-  --muted-foreground: hsl(211 15% 65%);
-  --accent: hsl(211 25% 15%);
-  --accent-foreground: hsl(43 21% 83%);
+  --background: hsl(221 53% 9%); /* Deep midnight navy (#0B1324) */
+  --foreground: hsl(210 40% 98%); /* Crisp white (#F8FAFC) */
+  --card: hsl(221 52% 13%); /* Exact dark logo navy (#101B33) */
+  --card-foreground: hsl(210 40% 98%);
+  --popover: hsl(221 52% 13%);
+  --popover-foreground: hsl(210 40% 98%);
+  --primary: hsl(43 96% 56%); /* Exact logo gold (#FBBF24) */
+  --primary-foreground: hsl(221 52% 13%);
+  --secondary: hsl(221 44% 18%);
+  --secondary-foreground: hsl(210 40% 98%);
+  --muted: hsl(221 44% 18%);
+  --muted-foreground: hsl(215 20% 68%);
+  --accent: hsl(221 42% 21%);
+  --accent-foreground: hsl(43 96% 56%);
   --destructive: hsl(0 62.8% 30.6%);
-  --border: hsl(211 20% 18%);
-  --input: hsl(211 20% 18%);
-  --ring: hsl(43 21% 83%);
-  --sidebar: hsl(211 35% 9%);
-  --sidebar-foreground: hsl(211 15% 75%);
-  --sidebar-primary: hsl(43 21% 83%);
-  --sidebar-primary-foreground: hsl(211 35% 8%);
-  --sidebar-accent: hsl(211 25% 14%);
-  --sidebar-accent-foreground: hsl(43 21% 83%);
-  --sidebar-border: hsl(211 20% 18%);
-  --sidebar-ring: hsl(43 21% 83%);
+  --border: hsl(221 40% 22%);
+  --input: hsl(221 40% 22%);
+  --ring: hsl(43 96% 56%);
+  --sidebar: hsl(221 53% 11%);
+  --sidebar-foreground: hsl(214 25% 82%);
+  --sidebar-primary: hsl(43 96% 56%);
+  --sidebar-primary-foreground: hsl(221 52% 13%);
+  --sidebar-accent: hsl(221 44% 18%);
+  --sidebar-accent-foreground: hsl(43 96% 56%);
+  --sidebar-border: hsl(221 40% 20%);
+  --sidebar-ring: hsl(43 96% 56%);
 }
 
 @layer base {

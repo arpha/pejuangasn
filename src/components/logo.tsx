@@ -6,23 +6,62 @@ interface LogoIconProps extends React.ImgHTMLAttributes<HTMLImageElement> {
   disableDarkInvert?: boolean;
 }
 
-export function LogoIcon({ size = 40, disableDarkInvert = false, className, style, ...props }: LogoIconProps) {
-  // Multiply the base size by 3 for 3x scaling
-  const displaySize = size * 3;
+export function LogoIcon({
+  size = 40,
+  disableDarkInvert = false,
+  className,
+  style,
+  ...props
+}: LogoIconProps) {
+  const displaySize = Math.round(size * 1.25);
+  const sharedClass = cn("select-none shrink-0 object-contain rounded-xl", className);
+
+  if (disableDarkInvert) {
+    return (
+      <>
+        <img
+          src="/logo-light.png"
+          alt="KelasKuy Logo Icon"
+          width={displaySize}
+          height={displaySize}
+          className={cn(sharedClass, "block dark:hidden")}
+          style={{ width: displaySize, height: displaySize, ...style }}
+          {...props}
+        />
+        <img
+          src="/logo-dark.png"
+          alt="KelasKuy Logo Icon"
+          width={displaySize}
+          height={displaySize}
+          className={cn(sharedClass, "hidden dark:block")}
+          style={{ width: displaySize, height: displaySize, ...style }}
+          {...props}
+        />
+      </>
+    );
+  }
+
   return (
-    <img
-      src="/logo.png"
-      alt="KelasKuy Logo Icon"
-      width={displaySize}
-      height={displaySize}
-      className={cn(
-        "select-none shrink-0 rounded-full object-contain",
-        !disableDarkInvert && "dark:brightness-0 dark:invert",
-        className
-      )}
-      style={{ width: displaySize, height: displaySize, ...style }}
-      {...props}
-    />
+    <>
+      <img
+        src="/logo-light.png"
+        alt="KelasKuy Logo Icon"
+        width={displaySize}
+        height={displaySize}
+        className={cn(sharedClass, "block dark:hidden")}
+        style={{ width: displaySize, height: displaySize, ...style }}
+        {...props}
+      />
+      <img
+        src="/logo-dark.png"
+        alt="KelasKuy Logo Icon"
+        width={displaySize}
+        height={displaySize}
+        className={cn(sharedClass, "hidden dark:block")}
+        style={{ width: displaySize, height: displaySize, ...style }}
+        {...props}
+      />
+    </>
   );
 }
 
@@ -38,41 +77,24 @@ export function Logo({
   disableDarkInvert?: boolean;
 }) {
   if (showText) {
-    const kHeight = Math.round(size * 0.78);
-    const textSize = Math.round(size * 0.88);
-    const kGapAfter = Math.max(1, Math.round(size * 0.03));
-    const kGapBefore = Math.max(2, Math.round(size * 0.08));
-    const kIconClass = cn(
-      "inline-block shrink-0 object-contain",
-      !disableDarkInvert && "dark:brightness-0 dark:invert"
-    );
-
+    const logoHeight = Math.max(28, size);
     return (
       <span
         aria-label="KelasKuy"
-        className={cn(
-          "inline-flex items-baseline select-none shrink-0 font-bold tracking-tight leading-none text-[#273D52]",
-          !disableDarkInvert && "dark:text-white",
-          className
-        )}
-        style={{ fontSize: textSize }}
+        className={cn("inline-flex items-center select-none shrink-0", className)}
       >
         <img
-          src="/logo-k.png"
-          alt=""
-          aria-hidden="true"
-          className={kIconClass}
-          style={{ height: kHeight, width: "auto", marginRight: kGapAfter }}
+          src="/logo-full-light.png"
+          alt="KelasKuy"
+          className="block dark:hidden w-auto object-contain"
+          style={{ height: logoHeight }}
         />
-        <span>elas</span>
         <img
-          src="/logo-k.png"
-          alt=""
-          aria-hidden="true"
-          className={kIconClass}
-          style={{ height: kHeight, width: "auto", marginLeft: kGapBefore, marginRight: kGapAfter }}
+          src="/logo-full-dark.png"
+          alt="KelasKuy"
+          className="hidden dark:block w-auto object-contain rounded-md"
+          style={{ height: logoHeight }}
         />
-        <span>uy</span>
       </span>
     );
   }

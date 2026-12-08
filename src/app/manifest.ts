@@ -7,8 +7,8 @@ export default function manifest(): MetadataRoute.Manifest {
     description: 'Platform belajar dan simulasi tryout CAT CPNS, PPPK, Tes Kedinasan, dan UTBK-SNBT.',
     start_url: '/',
     display: 'standalone',
-    background_color: '#090D16',
-    theme_color: '#4f46e5',
+    background_color: '#0B1324',
+    theme_color: '#101B33',
     icons: [
       {
         src: '/icon.png',
