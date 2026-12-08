@@ -5,7 +5,6 @@ import { useQuery } from '@tanstack/react-query';
 import Link from 'next/link';
 import { FileText, ArrowRight, Loader2, Search, Calendar, Clock, BookOpen } from 'lucide-react';
 
-import { supabase } from '@/lib/supabase';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { Input } from '@/components/ui/input';
@@ -52,18 +51,16 @@ Soal penalaran logis atau silogisme sering menjadi jebakan bagi para peserta uji
 export default function BlogListPage() {
   const [searchQuery, setSearchQuery] = useState('');
 
-  // Fetch blogs from DB
+  // Fetch published blogs from public API so guest & logged-in views stay identical
   const { data: dbBlogs = [], isLoading } = useQuery<Blog[]>({
     queryKey: ['blogs-list'],
     queryFn: async () => {
-      const { data, error } = await supabase
-        .from('blogs')
-        .select('*')
-        .eq('is_published', true)
-        .order('created_at', { ascending: false });
-      
-      if (error) throw error;
-      return data || [];
+      const res = await fetch('/api/blogs');
+      if (!res.ok) {
+        throw new Error('Gagal memuat daftar artikel');
+      }
+      const json = await res.json();
+      return (json.blogs || []) as Blog[];
     }
   });
 
