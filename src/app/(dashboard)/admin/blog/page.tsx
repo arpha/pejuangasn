@@ -492,11 +492,11 @@ export default function AdminBlogManagementPage() {
                   </div>
                   <p className="text-xs text-muted-foreground">Masukkan URL gambar langsung atau klik <strong>Upload Gambar</strong> (.jpg, .png, .webp maks 5MB). Jika kosong, cover default akan ditampilkan.</p>
                   {formData.image_url && (
-                    <div className="mt-2 relative w-full max-w-md rounded-xl overflow-hidden border border-border bg-muted/20">
+                    <div className="mt-2 relative w-full max-w-md rounded-xl overflow-hidden border border-border bg-muted/20 p-2 flex justify-center">
                       <img
                         src={formData.image_url}
                         alt="Pratinjau Cover Artikel"
-                        className="w-full h-40 object-cover"
+                        className="w-full h-auto max-h-64 object-contain rounded-lg"
                       />
                     </div>
                   )}
@@ -666,7 +666,7 @@ export default function AdminBlogManagementPage() {
                             <img 
                               src={formData.image_url} 
                               alt="Cover Preview" 
-                              className="w-full max-h-[350px] object-cover rounded-xl mb-6 shadow-sm border border-border"
+                              className="w-full h-auto max-h-[420px] object-contain bg-muted/20 rounded-xl mb-6 shadow-sm border border-border"
                             />
                           )}
                           <MarkdownRenderer text={formData.content} />

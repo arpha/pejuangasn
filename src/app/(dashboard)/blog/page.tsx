@@ -147,13 +147,13 @@ export default function BlogListPage() {
                 className="bg-card border-border hover:border-indigo-500/50 hover:shadow-xl transition-all duration-300 flex flex-col justify-between overflow-hidden group rounded-2xl"
               >
                 {/* Image Cover */}
-                <div className="h-48 w-full overflow-hidden bg-muted relative border-b border-border">
+                <div className="aspect-video w-full overflow-hidden bg-muted/30 relative border-b border-border flex items-center justify-center">
                   <img 
                     src={coverImage} 
                     alt={blog.title} 
-                    className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-500" 
+                    className="w-full h-full object-contain group-hover:scale-105 transition-transform duration-500" 
                   />
-                  <div className="absolute inset-0 bg-gradient-to-t from-background/40 to-transparent opacity-60 pointer-events-none" />
+                  <div className="absolute inset-0 bg-gradient-to-t from-background/20 to-transparent opacity-60 pointer-events-none" />
                 </div>
 
                 <div className="flex-1 flex flex-col justify-between p-5 space-y-4">

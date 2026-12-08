@@ -92,8 +92,8 @@ export default function BlogDetailClient({ blog, slug }: BlogDetailClientProps) 
         <p className="text-muted-foreground">
           Maaf, artikel blog dengan alamat ini tidak dapat ditemukan di database atau belum dipublikasikan oleh administrator.
         </p>
-        <Button 
-          onClick={() => router.push('/blog')} 
+        <Button
+          onClick={() => router.push('/blog')}
           className="bg-indigo-600 hover:bg-indigo-700 text-white font-bold px-6 h-10 shadow-sm rounded-xl"
         >
           Kembali ke Blog Informasi
@@ -112,11 +112,11 @@ export default function BlogDetailClient({ blog, slug }: BlogDetailClientProps) 
 
   return (
     <div className="space-y-6 max-w-4xl mx-auto pb-16">
-      
+
       {/* Top action row */}
       <div className="flex items-center justify-between">
-        <Button 
-          variant="ghost" 
+        <Button
+          variant="ghost"
           onClick={() => router.push('/blog')}
           className="text-muted-foreground hover:text-foreground flex items-center gap-1.5 px-0 hover:bg-transparent font-bold"
         >
@@ -125,9 +125,9 @@ export default function BlogDetailClient({ blog, slug }: BlogDetailClientProps) 
 
         {profile?.role === 'admin' && (
           <Link href="/admin/blog">
-            <Button 
+            <Button
               variant="outline"
-              size="sm" 
+              size="sm"
               className="h-9 px-3.5 border-indigo-500/30 text-indigo-600 dark:text-indigo-400 font-bold hover:bg-indigo-50 dark:hover:bg-indigo-950/20 rounded-xl flex items-center gap-1.5"
             >
               <Edit className="h-3.5 w-3.5" /> Edit di Panel Admin
@@ -155,11 +155,11 @@ export default function BlogDetailClient({ blog, slug }: BlogDetailClientProps) 
       </div>
 
       {/* Main Cover Image */}
-      <div className="h-[250px] sm:h-[350px] md:h-[420px] w-full overflow-hidden bg-muted rounded-2xl shadow-md border border-border">
-        <img 
-          src={coverImage} 
-          alt={activeBlog.title} 
-          className="w-full h-full object-cover" 
+      <div className="w-full overflow-hidden bg-muted/20 rounded-2xl shadow-md border border-border flex justify-center">
+        <img
+          src={coverImage}
+          alt={activeBlog.title}
+          className="w-full h-auto max-h-[520px] object-contain"
         />
       </div>
 
@@ -171,7 +171,7 @@ export default function BlogDetailClient({ blog, slug }: BlogDetailClientProps) 
           </div>
         </CardContent>
       </Card>
-      
+
     </div>
   );
 }
