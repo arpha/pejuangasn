@@ -67,6 +67,8 @@ export default function AdminVerifikasiPembayaranPage() {
   const {
     data: transactions = [],
     isLoading,
+    isError,
+    error: queryError,
     refetch,
   } = useQuery<AdminPaymentItem[]>({
     queryKey: ['admin-payments'],
@@ -352,7 +354,16 @@ export default function AdminVerifikasiPembayaranPage() {
             </div>
           </div>
 
-          {isLoading ? (
+          {isError ? (
+            <div className="p-5 rounded-xl border border-rose-500/30 bg-rose-500/5 text-center space-y-2">
+              <p className="text-sm font-bold text-rose-500">
+                Gagal memuat daftar transaksi: {queryError instanceof Error ? queryError.message : 'Terjadi kesalahan'}
+              </p>
+              <Button variant="outline" size="sm" onClick={() => refetch()}>
+                Coba Lagi
+              </Button>
+            </div>
+          ) : isLoading ? (
             <div className="flex justify-center py-12">
               <Loader2 className="h-8 w-8 animate-spin text-indigo-600" />
             </div>

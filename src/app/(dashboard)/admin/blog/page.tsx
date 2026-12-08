@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { useQuery } from '@tanstack/react-query';
 import { 
@@ -31,11 +31,13 @@ import {
   Heading3, 
   Grid3X3,
   Calendar,
-  Sparkles
+  Sparkles,
+  Upload
 } from 'lucide-react';
 import { toast } from 'sonner';
 
 import { supabase } from '@/lib/supabase';
+import { compressImage } from '@/lib/image';
 import { useAuthStore } from '@/store/useAuthStore';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle, CardFooter } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
@@ -52,7 +54,9 @@ export default function AdminBlogManagementPage() {
   const [isFormOpen, setIsFormOpen] = useState(false);
   const [editingBlog, setEditingBlog] = useState<Blog | null>(null);
   const [isSaving, setIsSaving] = useState(false);
+  const [isUploadingCover, setIsUploadingCover] = useState(false);
   const [activeTab, setActiveTab] = useState<'write' | 'preview'>('write');
+  const coverFileInputRef = useRef<HTMLInputElement | null>(null);
 
   const [searchQuery, setSearchQuery] = useState('');
   const [statusFilter, setStatusFilter] = useState<'ALL' | 'PUBLISHED' | 'DRAFT'>('ALL');
@@ -398,18 +402,104 @@ export default function AdminBlogManagementPage() {
                   />
                 </div>
 
-                {/* Cover Image URL */}
-                <div className="space-y-1.5 md:col-span-2">
-                  <Label htmlFor="image_url" className="text-sm font-semibold">URL Cover Gambar Utama</Label>
-                  <Input 
-                    id="image_url" 
-                    type="url" 
-                    value={formData.image_url} 
-                    onChange={(e) => setFormData(prev => ({ ...prev, image_url: e.target.value }))}
-                    placeholder="Contoh: https://images.unsplash.com/photo-1434030216411-0b793f4b4173?q=80"
-                    className="h-10 bg-muted/30 border-border text-foreground focus-visible:ring-indigo-500"
-                  />
-                  <p className="text-xs text-muted-foreground">Gunakan alamat gambar langsung (.jpg, .png, .webp). Jika kosong, cover default akan ditampilkan.</p>
+                {/* Cover Image URL or Upload */}
+                <div className="space-y-2 md:col-span-2">
+                  <Label htmlFor="image_url" className="text-sm font-semibold">Cover Gambar Utama (URL atau Upload)</Label>
+                  <div className="flex flex-col sm:flex-row gap-2">
+                    <Input 
+                      id="image_url" 
+                      type="url" 
+                      value={formData.image_url} 
+                      onChange={(e) => setFormData(prev => ({ ...prev, image_url: e.target.value }))}
+                      placeholder="Contoh: https://images.unsplash.com/photo-1434030216411-0b793f4b4173?q=80"
+                      className="h-10 bg-muted/30 border-border text-foreground focus-visible:ring-indigo-500 flex-1"
+                    />
+                    <input
+                      ref={coverFileInputRef}
+                      type="file"
+                      accept="image/jpeg,image/png,image/webp,image/gif"
+                      className="hidden"
+                      onChange={async (e) => {
+                        const file = e.target.files?.[0];
+                        if (!file) return;
+                        if (!file.type.startsWith('image/')) {
+                          toast.error('File yang dipilih harus berupa gambar.');
+                          return;
+                        }
+                        if (file.size > 5 * 1024 * 1024) {
+                          toast.error('Ukuran gambar terlalu besar. Maksimal 5MB.');
+                          return;
+                        }
+
+                        setIsUploadingCover(true);
+                        const toastId = toast.loading('Mengompresi & mengunggah cover...');
+                        try {
+                          const compressed = await compressImage(file, 1400, 1400, 0.85);
+                          const payload = new FormData();
+                          payload.append('file', compressed, file.name);
+                          payload.append('folder', 'blog');
+
+                          const res = await fetch('/api/upload', {
+                            method: 'POST',
+                            body: payload,
+                          });
+                          const json = await res.json();
+                          if (!res.ok) {
+                            throw new Error(json.error || 'Gagal mengunggah gambar cover');
+                          }
+
+                          setFormData(prev => ({ ...prev, image_url: json.url }));
+                          toast.success('Cover gambar berhasil diunggah!', { id: toastId });
+                        } catch (err) {
+                          const error = err as Error;
+                          toast.error(error.message || 'Gagal mengunggah cover.', { id: toastId });
+                        } finally {
+                          setIsUploadingCover(false);
+                          if (coverFileInputRef.current) {
+                            coverFileInputRef.current.value = '';
+                          }
+                        }
+                      }}
+                    />
+                    <Button
+                      type="button"
+                      variant="outline"
+                      disabled={isUploadingCover}
+                      onClick={() => coverFileInputRef.current?.click()}
+                      className="h-10 px-4 font-bold border-border shrink-0 gap-2"
+                    >
+                      {isUploadingCover ? (
+                        <>
+                          <Loader2 className="h-4 w-4 animate-spin" /> Mengunggah...
+                        </>
+                      ) : (
+                        <>
+                          <Upload className="h-4 w-4" /> Upload Gambar
+                        </>
+                      )}
+                    </Button>
+                    {formData.image_url && (
+                      <Button
+                        type="button"
+                        variant="outline"
+                        onClick={() => setFormData(prev => ({ ...prev, image_url: '' }))}
+                        title="Hapus cover"
+                        className="h-10 px-3 border-rose-500/30 text-rose-500 hover:bg-rose-500/10 shrink-0"
+                      >
+                        <X className="h-4 w-4" />
+                      </Button>
+                    )}
+                  </div>
+                  <p className="text-xs text-muted-foreground">Masukkan URL gambar langsung atau klik <strong>Upload Gambar</strong> (.jpg, .png, .webp maks 5MB). Jika kosong, cover default akan ditampilkan.</p>
+                  {formData.image_url && (
+                    <div className="mt-2 relative w-full max-w-md rounded-xl overflow-hidden border border-border bg-muted/20">
+                      <img
+                        src={formData.image_url}
+                        alt="Pratinjau Cover Artikel"
+                        className="w-full h-40 object-cover"
+                      />
+                    </div>
+                  )}
                 </div>
               </div>
 

@@ -15,6 +15,8 @@ export async function POST(request: NextRequest) {
   try {
     const formData = await request.formData();
     const file = formData.get('file') as File | null;
+    const rawFolder = String(formData.get('folder') || 'materi').trim().toLowerCase();
+    const folder = /^[a-z0-9_-]+$/.test(rawFolder) ? rawFolder : 'materi';
 
     if (!file) {
       return NextResponse.json({ error: 'Tidak ada file yang diunggah.' }, { status: 400 });
@@ -59,7 +61,7 @@ export async function POST(request: NextRequest) {
     const timestamp = Date.now();
     const randomStr = Math.random().toString(36).substring(2, 8);
     const extension = file.name.split('.').pop()?.toLowerCase() || 'jpg';
-    const fileName = `materi/${timestamp}-${randomStr}.${extension}`;
+    const fileName = `${folder}/${timestamp}-${randomStr}.${extension}`;
 
     // Convert File to ArrayBuffer then to Buffer for upload
     const arrayBuffer = await file.arrayBuffer();

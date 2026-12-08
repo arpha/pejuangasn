@@ -16,7 +16,7 @@ export async function GET(req: NextRequest) {
 
     let query = auth.supabaseAdmin
       .from('transactions')
-      .select('*, profiles:user_id(full_name, email, whatsapp)')
+      .select('*, profiles:user_id(full_name, email)')
       .order('created_at', { ascending: false });
 
     if (statusParam && statusParam !== 'ALL') {
