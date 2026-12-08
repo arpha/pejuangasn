@@ -10,7 +10,8 @@ export interface PricingCalculationInput {
   upgradeDiscounts?: PlanUpgradeDiscount[];
   planId?: string | null;
   voucher?: Pick<Voucher, 'discount_percent' | 'discount_nominal' | 'applicable_plan_ids'> | null;
-  paymentType: 'bank_transfer' | 'qris';
+  paymentType: 'bank_transfer' | 'qris' | 'manual_transfer';
+  uniqueCode?: number;
 }
 
 export interface PricingCalculationResult {
@@ -272,11 +273,15 @@ export function calculatePlanCheckoutPricing(input: PricingCalculationInput): Pr
   voucherDiscount = Math.min(priceAfterMember, Math.max(0, voucherDiscount));
   const finalProductPrice = Math.max(0, priceAfterMember - voucherDiscount);
   const transactionFee =
-    finalProductPrice === 0
+    finalProductPrice === 0 || input.paymentType === 'manual_transfer'
       ? 0
       : input.paymentType === 'qris'
         ? Math.floor(finalProductPrice * 0.007)
         : 4500;
+  const uniqueCode =
+    finalProductPrice > 0 && input.paymentType === 'manual_transfer'
+      ? Math.max(0, Math.floor(input.uniqueCode || 0))
+      : 0;
 
   return {
     basePrice,
@@ -284,7 +289,7 @@ export function calculatePlanCheckoutPricing(input: PricingCalculationInput): Pr
     voucherDiscount,
     finalProductPrice,
     transactionFee,
-    totalAmount: finalProductPrice + transactionFee,
+    totalAmount: finalProductPrice + transactionFee + uniqueCode,
     isMemberPriceApplied: memberDiscount > 0,
   };
 }

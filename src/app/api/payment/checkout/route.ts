@@ -16,6 +16,11 @@ import {
   getDuitkuQrisCandidates,
   resolveDuitkuPaymentMethod,
 } from '@/lib/duitku';
+import {
+  generateUniqueTransferCode,
+  getPaymentMode,
+  MANUAL_MANDIRI_ACCOUNT,
+} from '@/lib/manual-payment';
 import type { MembershipPlan, PlanUpgradeDiscount } from '@/types';
 
 const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL || '';
@@ -59,9 +64,18 @@ export async function POST(req: NextRequest) {
 
     // 3. Parse payment choices from request body
     const body = await req.json().catch(() => ({}));
-    const { paymentType, bank, voucherCode, packageId, planId } = body;
+    const { paymentType: rawPaymentType, bank, voucherCode, packageId, planId } = body;
+    const paymentMode = getPaymentMode();
+    const effectivePaymentType: 'bank_transfer' | 'qris' | 'manual_transfer' =
+      paymentMode === 'manual' || rawPaymentType === 'manual_transfer'
+        ? 'manual_transfer'
+        : rawPaymentType;
 
-    if (!paymentType || (paymentType === 'bank_transfer' && !bank)) {
+    if (
+      !effectivePaymentType ||
+      !['bank_transfer', 'qris', 'manual_transfer'].includes(effectivePaymentType) ||
+      (effectivePaymentType === 'bank_transfer' && !bank)
+    ) {
       return NextResponse.json({ error: 'Invalid request: Missing paymentType or bank choice' }, { status: 400 });
     }
 
@@ -173,8 +187,24 @@ export async function POST(req: NextRequest) {
       }
     }
 
-    // 5. Cancel any existing PENDING transactions of the same target to prevent duplicates
+    // 5. Prevent duplicate checkout if proof is already waiting admin confirmation;
+    //    cancel older unpaid PENDING transactions for the same target.
     if (packageId) {
+      const { data: waitingTx } = await supabaseAdmin
+        .from('transactions')
+        .select('id')
+        .eq('user_id', user.id)
+        .eq('status', 'WAITING_CONFIRMATION')
+        .eq('package_id', packageId)
+        .maybeSingle();
+
+      if (waitingTx) {
+        return NextResponse.json(
+          { error: 'Bukti transfer Anda untuk tiket ini sedang menunggu verifikasi admin.' },
+          { status: 409 }
+        );
+      }
+
       await supabaseAdmin
         .from('transactions')
         .update({ status: 'FAILED' })
@@ -182,6 +212,21 @@ export async function POST(req: NextRequest) {
         .eq('status', 'PENDING')
         .eq('package_id', packageId);
     } else if (resolvedPlan) {
+      const { data: waitingTx } = await supabaseAdmin
+        .from('transactions')
+        .select('id')
+        .eq('user_id', user.id)
+        .eq('status', 'WAITING_CONFIRMATION')
+        .eq('plan_id', resolvedPlan.id)
+        .maybeSingle();
+
+      if (waitingTx) {
+        return NextResponse.json(
+          { error: 'Bukti transfer Anda untuk paket ini sedang menunggu verifikasi admin.' },
+          { status: 409 }
+        );
+      }
+
       await supabaseAdmin
         .from('transactions')
         .update({ status: 'FAILED' })
@@ -189,6 +234,21 @@ export async function POST(req: NextRequest) {
         .eq('status', 'PENDING')
         .eq('plan_id', resolvedPlan.id);
     } else {
+      const { data: waitingTx } = await supabaseAdmin
+        .from('transactions')
+        .select('id')
+        .eq('user_id', user.id)
+        .eq('status', 'WAITING_CONFIRMATION')
+        .eq('title', 'Upgrade Keanggotaan PREMIUM')
+        .maybeSingle();
+
+      if (waitingTx) {
+        return NextResponse.json(
+          { error: 'Bukti transfer Anda sedang menunggu verifikasi admin.' },
+          { status: 409 }
+        );
+      }
+
       await supabaseAdmin
         .from('transactions')
         .update({ status: 'FAILED' })
@@ -241,6 +301,28 @@ export async function POST(req: NextRequest) {
     }
 
     // 7. Compute final pricing consistently
+    const basePricing = calculatePlanCheckoutPricing({
+      basePrice: baseAmount,
+      memberPrice: resolvedPlan?.member_price ?? null,
+      hasActiveMembership: Boolean(resolvedPlan && hasActiveMembership && !activePlanIds.includes(resolvedPlan.id)),
+      activePlanIds,
+      activeGroupTypes,
+      upgradeDiscounts,
+      planId: resolvedPlan?.id ?? null,
+      voucher: validVoucher,
+      paymentType: effectivePaymentType,
+    });
+
+    let uniqueCode = 0;
+    if (effectivePaymentType === 'manual_transfer' && basePricing.finalProductPrice > 0) {
+      const { data: activePendingRows } = await supabaseAdmin
+        .from('transactions')
+        .select('amount')
+        .in('status', ['PENDING', 'WAITING_CONFIRMATION']);
+      const activeAmounts = (activePendingRows || []).map((r) => Number(r.amount || 0));
+      uniqueCode = generateUniqueTransferCode(basePricing.finalProductPrice, activeAmounts);
+    }
+
     const pricing = calculatePlanCheckoutPricing({
       basePrice: baseAmount,
       memberPrice: resolvedPlan?.member_price ?? null,
@@ -250,24 +332,32 @@ export async function POST(req: NextRequest) {
       upgradeDiscounts,
       planId: resolvedPlan?.id ?? null,
       voucher: validVoucher,
-      paymentType,
+      paymentType: effectivePaymentType,
+      uniqueCode,
     });
 
     const transactionId = crypto.randomUUID();
     const paymentMethodLabel =
       pricing.totalAmount === 0
         ? 'FREE_PROMO'
-        : paymentType === 'qris'
-          ? 'QRIS'
-          : (bank || 'bank_transfer').toUpperCase();
+        : effectivePaymentType === 'manual_transfer'
+          ? 'MANUAL_TRANSFER'
+          : effectivePaymentType === 'qris'
+            ? 'QRIS'
+            : (bank || 'bank_transfer').toUpperCase();
 
-    const baseDiscountDetail = {
+    const baseDiscountDetail: Record<string, unknown> = {
       base_price: pricing.basePrice,
       member_discount: pricing.memberDiscount,
       voucher_discount: pricing.voucherDiscount,
       final_product_price: pricing.finalProductPrice,
       transaction_fee: pricing.transactionFee,
     };
+
+    if (effectivePaymentType === 'manual_transfer' && pricing.totalAmount > 0) {
+      baseDiscountDetail.unique_code = uniqueCode;
+      baseDiscountDetail.manual_account = MANUAL_MANDIRI_ACCOUNT;
+    }
 
     const insertPayload: Record<string, unknown> = {
       id: transactionId,
@@ -280,8 +370,15 @@ export async function POST(req: NextRequest) {
       voucher_code: appliedVoucherCode,
     };
 
-    if (!isLegacyFallback && resolvedPlan) {
-      insertPayload.plan_id = resolvedPlan.id;
+    if (effectivePaymentType === 'manual_transfer' && pricing.totalAmount > 0) {
+      insertPayload.payment_detail = MANUAL_MANDIRI_ACCOUNT.accountNumber;
+      insertPayload.bank_name = MANUAL_MANDIRI_ACCOUNT.bankCode;
+    }
+
+    if (!isLegacyFallback) {
+      if (resolvedPlan) {
+        insertPayload.plan_id = resolvedPlan.id;
+      }
       insertPayload.discount_detail = baseDiscountDetail;
     }
 
@@ -311,12 +408,29 @@ export async function POST(req: NextRequest) {
         transactionId,
         isFreePromo: true,
         isSimulation: false,
-        paymentType,
+        isManualTransfer: false,
+        paymentType: effectivePaymentType,
+      });
+    }
+
+    // Manual Transfer Mode: return Bank Mandiri details + unique code immediately
+    if (effectivePaymentType === 'manual_transfer') {
+      return NextResponse.json({
+        transactionId,
+        isManualTransfer: true,
+        isSimulation: false,
+        paymentType: 'manual_transfer',
+        paymentDetail: MANUAL_MANDIRI_ACCOUNT.accountNumber,
+        bankName: MANUAL_MANDIRI_ACCOUNT.bankCode,
+        manualAccount: MANUAL_MANDIRI_ACCOUNT,
+        uniqueCode,
+        totalAmount: pricing.totalAmount,
       });
     }
 
     // 8. Charge payment via Duitku API v2 Inquiry
     const duitku = getDuitkuConfig();
+    const paymentType = effectivePaymentType;
 
     if (!duitku.merchantCode || !duitku.apiKey) {
       console.warn('Warning: DUITKU_MERCHANT_CODE or DUITKU_API_KEY is not defined. Falling back to Simulation Mode.');

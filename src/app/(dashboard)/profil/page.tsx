@@ -54,6 +54,8 @@ import type {
   UserMembership,
 } from '@/types';
 import { useAuthStore } from '@/store/useAuthStore';
+import { getPaymentMode, MANUAL_MANDIRI_ACCOUNT } from '@/lib/manual-payment';
+import ManualPaymentCard from '@/components/ManualPaymentCard';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle, CardFooter } from '@/components/ui/card';
 import { Input } from '@/components/ui/input';
@@ -256,7 +258,11 @@ export default function ProfilePage() {
     }
   };
 
-  const [paymentType, setPaymentType] = useState<'bank_transfer' | 'qris'>('bank_transfer');
+  const activePaymentMode = getPaymentMode();
+  const isManualPaymentMode = activePaymentMode === 'manual';
+  const [paymentType, setPaymentType] = useState<'bank_transfer' | 'qris' | 'manual_transfer'>(
+    isManualPaymentMode ? 'manual_transfer' : 'bank_transfer'
+  );
   const [selectedBank, setSelectedBank] = useState<'bca' | 'bni' | 'bri'>('bca');
   const [isProcessingCheckout, setIsProcessingCheckout] = useState(false);
   const [isCancellingCheckout, setIsCancellingCheckout] = useState(false);
@@ -482,6 +488,8 @@ export default function ProfilePage() {
           subscription_status: 'PREMIUM'
         });
         toast.success('🎉 Paket keanggotaan berhasil diaktifkan!', { id: toastId });
+      } else if (data.isManualTransfer) {
+        toast.success('Tagihan transfer manual dibuat! Silakan transfer sesuai nominal lalu unggah bukti.', { id: toastId });
       } else if (data.isSimulation) {
         toast.success('🎉 Simulasi Invoice berhasil dibuat! Silakan selesaikan pembayaran.', { id: toastId });
       } else if (data.isDuitkuPop && data.paymentUrl) {
@@ -600,7 +608,7 @@ export default function ProfilePage() {
   });
 
   const pendingTx = transactions.find((tx: any) => {
-    if (tx.status !== 'PENDING') return false;
+    if (tx.status !== 'PENDING' && tx.status !== 'WAITING_CONFIRMATION') return false;
     if (checkoutPackageId) {
       return tx.package_id === checkoutPackageId;
     }
@@ -1167,8 +1175,11 @@ export default function ProfilePage() {
                               <p className="text-xs text-muted-foreground">
                                 {new Date(tx.created_at).toLocaleString('id-ID', {
                                   day: 'numeric', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit'
-                                })} | Metode: {tx.payment_method}
+                                })} | Metode: {tx.payment_method === 'MANUAL_TRANSFER' ? 'Transfer Bank Mandiri' : tx.payment_method}
                               </p>
+                              {tx.admin_note && (
+                                <p className="text-xs text-rose-500 font-medium">Catatan admin: {tx.admin_note}</p>
+                              )}
                             </div>
                             <div className="flex items-center sm:justify-end gap-3 shrink-0">
                               <p className="font-black text-foreground">
@@ -1177,11 +1188,17 @@ export default function ProfilePage() {
                               <span className={`px-2 py-0.5 text-[10px] font-bold rounded-full border ${
                                 tx.status === 'SUCCESS'
                                   ? 'bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 border-emerald-500/20'
+                                  : tx.status === 'WAITING_CONFIRMATION'
+                                  ? 'bg-sky-500/10 text-sky-600 dark:text-sky-400 border-sky-500/20'
                                   : tx.status === 'PENDING'
                                   ? 'bg-amber-500/10 text-amber-600 dark:text-amber-400 border-amber-500/20'
                                   : 'bg-rose-500/10 text-rose-600 dark:text-rose-400 border-rose-500/20'
                               }`}>
-                                {tx.status}
+                                {tx.status === 'WAITING_CONFIRMATION'
+                                  ? 'MENUNGGU VERIFIKASI'
+                                  : tx.status === 'PENDING'
+                                  ? 'BELUM BAYAR'
+                                  : tx.status}
                               </span>
                             </div>
                           </div>
@@ -1251,6 +1268,20 @@ export default function ProfilePage() {
                   </Card>
 
                 ) : pendingTx ? (
+                  pendingTx.payment_method === 'MANUAL_TRANSFER' ? (
+                    <ManualPaymentCard
+                      transaction={pendingTx}
+                      timeLeft={timeLeft}
+                      userFullName={profile?.full_name}
+                      userEmail={profile?.email}
+                      isCancelling={isCancellingCheckout}
+                      onCancel={handleCancelPayment}
+                      onProofSubmitted={async () => {
+                        await refetchTransactions();
+                        await refetchMemberships();
+                      }}
+                    />
+                  ) : (
                   <Card className="bg-card border-amber-500/30 shadow-md overflow-hidden relative border-2 bg-gradient-to-br from-amber-500/[0.03] via-transparent to-indigo-500/[0.03]">
                     <div className="absolute top-0 right-0 h-32 w-32 bg-gradient-to-bl from-amber-500/20 via-transparent to-transparent rounded-bl-full pointer-events-none" />
                     <CardHeader>
@@ -1336,13 +1367,16 @@ export default function ProfilePage() {
                             </Button>
                           </a>
                         )}
-                        <Button onClick={() => handleSimulatePaymentSuccess(pendingTx.id)} className="w-full sm:w-auto bg-emerald-600 hover:bg-emerald-700 text-white font-bold h-10 rounded-xl px-6">Simulasi Bayar Sukses</Button>
+                        {activePaymentMode === 'simulation' && (
+                          <Button onClick={() => handleSimulatePaymentSuccess(pendingTx.id)} className="w-full sm:w-auto bg-emerald-600 hover:bg-emerald-700 text-white font-bold h-10 rounded-xl px-6">Simulasi Bayar Sukses</Button>
+                        )}
                         <Button onClick={() => handleCancelPayment(pendingTx.id)} disabled={isCancellingCheckout} variant="outline" className="w-full sm:w-auto border-rose-500/30 text-rose-500 hover:bg-rose-500/5 font-bold h-10 rounded-xl px-6">
                           {isCancellingCheckout ? (<><Loader2 className="h-4 w-4 animate-spin mr-2" /> Membatalkan...</>) : 'Batalkan Tagihan'}
                         </Button>
                       </div>
                     </CardContent>
                   </Card>
+                  )
 
                 ) : (
                   <Card className="bg-card border-indigo-500/30 shadow-md overflow-hidden relative border-2 bg-gradient-to-br from-indigo-500/[0.03] via-transparent to-amber-500/[0.03]">
@@ -1363,24 +1397,43 @@ export default function ProfilePage() {
                         </div>
                       )}
                       <div className="pt-4 border-t border-border space-y-3">
-                        <p className="text-xs font-bold text-muted-foreground uppercase">1. Pilih Metode Pembayaran</p>
-                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                          <button type="button" onClick={() => setPaymentType('bank_transfer')} className={cn("flex items-center justify-between p-4 rounded-xl border text-left transition-all duration-200 cursor-pointer", paymentType === 'bank_transfer' ? "bg-indigo-600/10 border-indigo-500 text-foreground ring-1 ring-indigo-500/20" : "bg-muted/10 border-border text-muted-foreground hover:bg-muted/30 hover:text-foreground")}>
-                            <div className="space-y-1"><p className="text-sm font-bold">Virtual Account Bank</p><p className="text-[10px] opacity-75">BCA, BNI, atau BRI</p></div>
-                            <CreditCard className="h-5 w-5" />
-                          </button>
-                          <button type="button" onClick={() => setPaymentType('qris')} className={cn("flex items-center justify-between p-4 rounded-xl border text-left transition-all duration-200 cursor-pointer", paymentType === 'qris' ? "bg-indigo-600/10 border-indigo-500 text-foreground ring-1 ring-indigo-500/20" : "bg-muted/10 border-border text-muted-foreground hover:bg-muted/30 hover:text-foreground")}>
-                            <div className="space-y-1"><p className="text-sm font-bold">QRIS E-Wallet</p><p className="text-[10px] opacity-75">GoPay, OVO, ShopeePay</p></div>
-                            <QrCode className="h-5 w-5" />
-                          </button>
-                        </div>
-                        {paymentType === 'bank_transfer' && (
-                          <div className="p-3 border border-border bg-muted/20 rounded-xl space-y-2">
-                            <p className="text-[10px] font-bold text-muted-foreground uppercase">Pilih Bank:</p>
-                            <div className="grid grid-cols-3 gap-2">
-                              {['bca', 'bni', 'bri'].map((b) => (<button key={b} type="button" onClick={() => setSelectedBank(b as any)} className={cn("py-2 px-3 text-xs font-black rounded-lg border text-center transition-all uppercase font-mono tracking-wider cursor-pointer", selectedBank === b ? "bg-indigo-600 text-white border-indigo-600 shadow-sm" : "bg-card border-border text-muted-foreground hover:text-foreground hover:bg-muted/40")}>{b}</button>))}
+                        <p className="text-xs font-bold text-muted-foreground uppercase">1. Metode Pembayaran</p>
+                        {isManualPaymentMode ? (
+                          <div className="p-4 rounded-xl border border-indigo-500/40 bg-indigo-500/[0.04] space-y-1.5">
+                            <div className="flex items-center justify-between gap-2">
+                              <p className="text-sm font-extrabold text-foreground flex items-center gap-2">
+                                <Banknote className="h-4 w-4 text-indigo-500" />
+                                Transfer Bank Manual ({MANUAL_MANDIRI_ACCOUNT.bankName})
+                              </p>
+                              <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 border border-emerald-500/20">
+                                Biaya Admin Rp 0
+                              </span>
                             </div>
+                            <p className="text-xs text-muted-foreground leading-relaxed">
+                              Transfer ke rekening {MANUAL_MANDIRI_ACCOUNT.bankName} a/n <strong>{MANUAL_MANDIRI_ACCOUNT.accountHolder}</strong>. Nominal akan ditambah kode unik 3 digit untuk verifikasi cepat oleh admin.
+                            </p>
                           </div>
+                        ) : (
+                          <>
+                            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                              <button type="button" onClick={() => setPaymentType('bank_transfer')} className={cn("flex items-center justify-between p-4 rounded-xl border text-left transition-all duration-200 cursor-pointer", paymentType === 'bank_transfer' ? "bg-indigo-600/10 border-indigo-500 text-foreground ring-1 ring-indigo-500/20" : "bg-muted/10 border-border text-muted-foreground hover:bg-muted/30 hover:text-foreground")}>
+                                <div className="space-y-1"><p className="text-sm font-bold">Virtual Account Bank</p><p className="text-[10px] opacity-75">BCA, BNI, atau BRI</p></div>
+                                <CreditCard className="h-5 w-5" />
+                              </button>
+                              <button type="button" onClick={() => setPaymentType('qris')} className={cn("flex items-center justify-between p-4 rounded-xl border text-left transition-all duration-200 cursor-pointer", paymentType === 'qris' ? "bg-indigo-600/10 border-indigo-500 text-foreground ring-1 ring-indigo-500/20" : "bg-muted/10 border-border text-muted-foreground hover:bg-muted/30 hover:text-foreground")}>
+                                <div className="space-y-1"><p className="text-sm font-bold">QRIS E-Wallet</p><p className="text-[10px] opacity-75">GoPay, OVO, ShopeePay</p></div>
+                                <QrCode className="h-5 w-5" />
+                              </button>
+                            </div>
+                            {paymentType === 'bank_transfer' && (
+                              <div className="p-3 border border-border bg-muted/20 rounded-xl space-y-2">
+                                <p className="text-[10px] font-bold text-muted-foreground uppercase">Pilih Bank:</p>
+                                <div className="grid grid-cols-3 gap-2">
+                                  {['bca', 'bni', 'bri'].map((b) => (<button key={b} type="button" onClick={() => setSelectedBank(b as any)} className={cn("py-2 px-3 text-xs font-black rounded-lg border text-center transition-all uppercase font-mono tracking-wider cursor-pointer", selectedBank === b ? "bg-indigo-600 text-white border-indigo-600 shadow-sm" : "bg-card border-border text-muted-foreground hover:text-foreground hover:bg-muted/40")}>{b}</button>))}
+                                </div>
+                              </div>
+                            )}
+                          </>
                         )}
                         <div className="pt-3 border-t border-border/60 space-y-2">
                           <p className="text-xs font-bold text-muted-foreground uppercase">2. Voucher Promo (Opsional)</p>
@@ -1397,7 +1450,12 @@ export default function ProfilePage() {
                             <span className="text-2xl font-black text-foreground">Rp {new Intl.NumberFormat('id-ID').format(displayTotalPrice)}</span>
                             {displayDiscount > 0 && (<span className="text-xs font-bold text-emerald-600 bg-emerald-500/10 px-1.5 py-0.5 rounded">Diskon {appliedVoucher.discount_percent > 0 ? `${appliedVoucher.discount_percent}%` : `Rp ${new Intl.NumberFormat('id-ID').format(appliedVoucher.discount_nominal)}`}</span>)}
                           </div>
-                          <p className="text-[10px] text-muted-foreground mt-1">*Termasuk biaya {paymentType === 'bank_transfer' ? 'VA (Rp 4.500)' : `QRIS (Rp ${new Intl.NumberFormat('id-ID').format(Math.floor((displayBasePrice - displayDiscount) * 0.007))})`}{displayDiscount > 0 && ` dan potongan voucher ${appliedVoucher.code}`}.</p>
+                          <p className="text-[10px] text-muted-foreground mt-1">
+                            {isManualPaymentMode
+                              ? '*Tanpa biaya admin (Rp 0). Kode unik 3 digit akan ditambahkan otomatis saat tagihan dibuat.'
+                              : `*Termasuk biaya ${paymentType === 'bank_transfer' ? 'VA (Rp 4.500)' : `QRIS (Rp ${new Intl.NumberFormat('id-ID').format(Math.floor((displayBasePrice - displayDiscount) * 0.007))})`}`}
+                            {displayDiscount > 0 && ` dan potongan voucher ${appliedVoucher.code}`}.
+                          </p>
                         </div>
                         <Button onClick={handleUpgradeNow} disabled={isProcessingCheckout} className="w-full sm:w-auto font-black bg-gradient-to-r from-indigo-500 to-indigo-600 hover:from-indigo-600 hover:to-indigo-700 text-white px-8 h-11 rounded-xl shadow-lg shadow-indigo-500/15">
                           {isProcessingCheckout ? (<><Loader2 className="h-4 w-4 animate-spin mr-2" /> Memproses...</>) : 'Bayar & Daftar Sekarang'}
@@ -1639,6 +1697,20 @@ export default function ProfilePage() {
                 )}
 
                 {pendingTx ? (
+                  pendingTx.payment_method === 'MANUAL_TRANSFER' ? (
+                    <ManualPaymentCard
+                      transaction={pendingTx}
+                      timeLeft={timeLeft}
+                      userFullName={profile?.full_name}
+                      userEmail={profile?.email}
+                      isCancelling={isCancellingCheckout}
+                      onCancel={handleCancelPayment}
+                      onProofSubmitted={async () => {
+                        await refetchTransactions();
+                        await refetchMemberships();
+                      }}
+                    />
+                  ) : (
                   <Card className="bg-card border-amber-500/30 shadow-md overflow-hidden relative border-2 bg-gradient-to-br from-amber-500/[0.03] via-transparent to-indigo-500/[0.03]">
                     <div className="absolute top-0 right-0 h-32 w-32 bg-gradient-to-bl from-amber-500/20 via-transparent to-transparent rounded-bl-full pointer-events-none" />
                     <CardHeader>
@@ -1722,13 +1794,16 @@ export default function ProfilePage() {
                             </Button>
                           </a>
                         )}
-                        <Button onClick={() => handleSimulatePaymentSuccess(pendingTx.id)} className="w-full sm:w-auto bg-emerald-600 hover:bg-emerald-700 text-white font-bold h-10 rounded-xl px-6">Simulasi Bayar Sukses</Button>
+                        {activePaymentMode === 'simulation' && (
+                          <Button onClick={() => handleSimulatePaymentSuccess(pendingTx.id)} className="w-full sm:w-auto bg-emerald-600 hover:bg-emerald-700 text-white font-bold h-10 rounded-xl px-6">Simulasi Bayar Sukses</Button>
+                        )}
                         <Button onClick={() => handleCancelPayment(pendingTx.id)} disabled={isCancellingCheckout} variant="outline" className="w-full sm:w-auto border-rose-500/30 text-rose-500 hover:bg-rose-500/5 font-bold h-10 rounded-xl px-6">
                           {isCancellingCheckout ? (<><Loader2 className="h-4 w-4 animate-spin mr-2" /> Membatalkan...</>) : 'Batalkan Tagihan'}
                         </Button>
                       </div>
                     </CardContent>
                   </Card>
+                  )
                 ) : selectedPlan && (
                   <Card className="bg-card border-amber-500/30 shadow-md overflow-hidden relative border-2 bg-gradient-to-br from-amber-500/[0.03] via-transparent to-indigo-500/[0.03]">
                     <div className="absolute top-0 right-0 h-32 w-32 bg-gradient-to-bl from-amber-500/20 via-transparent to-transparent rounded-bl-full pointer-events-none" />
@@ -1750,24 +1825,43 @@ export default function ProfilePage() {
                         </div>
                       )}
                       <div className="pt-4 border-t border-border space-y-3">
-                        <p className="text-xs font-bold text-muted-foreground uppercase">1. Pilih Metode Pembayaran</p>
-                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                          <button type="button" onClick={() => setPaymentType('bank_transfer')} className={cn("flex items-center justify-between p-4 rounded-xl border text-left transition-all duration-200 cursor-pointer", paymentType === 'bank_transfer' ? "bg-indigo-600/10 border-indigo-500 text-foreground ring-1 ring-indigo-500/20" : "bg-muted/10 border-border text-muted-foreground hover:bg-muted/30 hover:text-foreground")}>
-                            <div className="space-y-1"><p className="text-sm font-bold">Virtual Account Bank</p><p className="text-[10px] opacity-75">BCA, BNI, atau BRI</p></div>
-                            <CreditCard className="h-5 w-5" />
-                          </button>
-                          <button type="button" onClick={() => setPaymentType('qris')} className={cn("flex items-center justify-between p-4 rounded-xl border text-left transition-all duration-200 cursor-pointer", paymentType === 'qris' ? "bg-indigo-600/10 border-indigo-500 text-foreground ring-1 ring-indigo-500/20" : "bg-muted/10 border-border text-muted-foreground hover:bg-muted/30 hover:text-foreground")}>
-                            <div className="space-y-1"><p className="text-sm font-bold">QRIS E-Wallet</p><p className="text-[10px] opacity-75">GoPay, OVO, ShopeePay, dll</p></div>
-                            <QrCode className="h-5 w-5" />
-                          </button>
-                        </div>
-                        {paymentType === 'bank_transfer' && (
-                          <div className="p-3 border border-border bg-muted/20 rounded-xl space-y-2">
-                            <p className="text-[10px] font-bold text-muted-foreground uppercase">Pilih Bank:</p>
-                            <div className="grid grid-cols-3 gap-2">
-                              {['bca', 'bni', 'bri'].map((b) => (<button key={b} type="button" onClick={() => setSelectedBank(b as any)} className={cn("py-2 px-3 text-xs font-black rounded-lg border text-center transition-all uppercase font-mono tracking-wider cursor-pointer", selectedBank === b ? "bg-indigo-600 text-white border-indigo-600 shadow-sm" : "bg-card border-border text-muted-foreground hover:text-foreground hover:bg-muted/40")}>{b}</button>))}
+                        <p className="text-xs font-bold text-muted-foreground uppercase">1. Metode Pembayaran</p>
+                        {isManualPaymentMode ? (
+                          <div className="p-4 rounded-xl border border-indigo-500/40 bg-indigo-500/[0.04] space-y-1.5">
+                            <div className="flex items-center justify-between gap-2">
+                              <p className="text-sm font-extrabold text-foreground flex items-center gap-2">
+                                <Banknote className="h-4 w-4 text-indigo-500" />
+                                Transfer Bank Manual ({MANUAL_MANDIRI_ACCOUNT.bankName})
+                              </p>
+                              <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 border border-emerald-500/20">
+                                Biaya Admin Rp 0
+                              </span>
                             </div>
+                            <p className="text-xs text-muted-foreground leading-relaxed">
+                              Transfer ke rekening {MANUAL_MANDIRI_ACCOUNT.bankName} a/n <strong>{MANUAL_MANDIRI_ACCOUNT.accountHolder}</strong>. Nominal akan ditambah kode unik 3 digit untuk verifikasi cepat oleh admin.
+                            </p>
                           </div>
+                        ) : (
+                          <>
+                            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                              <button type="button" onClick={() => setPaymentType('bank_transfer')} className={cn("flex items-center justify-between p-4 rounded-xl border text-left transition-all duration-200 cursor-pointer", paymentType === 'bank_transfer' ? "bg-indigo-600/10 border-indigo-500 text-foreground ring-1 ring-indigo-500/20" : "bg-muted/10 border-border text-muted-foreground hover:bg-muted/30 hover:text-foreground")}>
+                                <div className="space-y-1"><p className="text-sm font-bold">Virtual Account Bank</p><p className="text-[10px] opacity-75">BCA, BNI, atau BRI</p></div>
+                                <CreditCard className="h-5 w-5" />
+                              </button>
+                              <button type="button" onClick={() => setPaymentType('qris')} className={cn("flex items-center justify-between p-4 rounded-xl border text-left transition-all duration-200 cursor-pointer", paymentType === 'qris' ? "bg-indigo-600/10 border-indigo-500 text-foreground ring-1 ring-indigo-500/20" : "bg-muted/10 border-border text-muted-foreground hover:bg-muted/30 hover:text-foreground")}>
+                                <div className="space-y-1"><p className="text-sm font-bold">QRIS E-Wallet</p><p className="text-[10px] opacity-75">GoPay, OVO, ShopeePay, dll</p></div>
+                                <QrCode className="h-5 w-5" />
+                              </button>
+                            </div>
+                            {paymentType === 'bank_transfer' && (
+                              <div className="p-3 border border-border bg-muted/20 rounded-xl space-y-2">
+                                <p className="text-[10px] font-bold text-muted-foreground uppercase">Pilih Bank:</p>
+                                <div className="grid grid-cols-3 gap-2">
+                                  {['bca', 'bni', 'bri'].map((b) => (<button key={b} type="button" onClick={() => setSelectedBank(b as any)} className={cn("py-2 px-3 text-xs font-black rounded-lg border text-center transition-all uppercase font-mono tracking-wider cursor-pointer", selectedBank === b ? "bg-indigo-600 text-white border-indigo-600 shadow-sm" : "bg-card border-border text-muted-foreground hover:text-foreground hover:bg-muted/40")}>{b}</button>))}
+                                </div>
+                              </div>
+                            )}
+                          </>
                         )}
                         <div className="pt-3 border-t border-border/60 space-y-2">
                           <p className="text-xs font-bold text-muted-foreground uppercase">2. Voucher Promo (Opsional)</p>
@@ -1799,8 +1893,9 @@ export default function ProfilePage() {
                             )}
                           </div>
                           <p className="text-[10px] text-muted-foreground mt-1">
-                            *Termasuk biaya {displayFee === 0 ? 'Rp 0' : paymentType === 'bank_transfer' ? 'VA (Rp 4.500)' : `QRIS (Rp ${new Intl.NumberFormat('id-ID').format(displayFee)})`}
-                            {displayDiscount > 0 && ` dan potongan voucher ${appliedVoucher.code} (Rp ${new Intl.NumberFormat('id-ID').format(displayDiscount)})`}.
+                            {isManualPaymentMode
+                              ? `*Tanpa biaya admin (Rp 0). Kode unik 3 digit akan ditambahkan otomatis saat tagihan dibuat${displayDiscount > 0 ? ` setelah potongan voucher ${appliedVoucher.code}` : ''}.`
+                              : `*Termasuk biaya ${displayFee === 0 ? 'Rp 0' : paymentType === 'bank_transfer' ? 'VA (Rp 4.500)' : `QRIS (Rp ${new Intl.NumberFormat('id-ID').format(displayFee)})`}${displayDiscount > 0 ? ` dan potongan voucher ${appliedVoucher.code} (Rp ${new Intl.NumberFormat('id-ID').format(displayDiscount)})` : ''}.`}
                           </p>
                         </div>
                         <Button onClick={handleUpgradeNow} disabled={isProcessingCheckout} className="w-full sm:w-auto font-black bg-gradient-to-r from-amber-500 to-amber-600 hover:from-amber-600 hover:to-amber-700 text-slate-950 px-8 h-11 rounded-xl shadow-lg shadow-amber-500/15">

@@ -50,13 +50,15 @@ export default function AdminDashboardPage() {
         { count: questionCount },
         { count: packageCount },
         { count: materialCount },
-        { count: blogCount }
+        { count: blogCount },
+        { count: pendingPaymentCount }
       ] = await Promise.all([
         supabase.from('profiles').select('*', { count: 'exact', head: true }),
         supabase.from('questions').select('*', { count: 'exact', head: true }),
         supabase.from('packages').select('*', { count: 'exact', head: true }),
         supabase.from('materials').select('*', { count: 'exact', head: true }),
-        supabase.from('blogs').select('*', { count: 'exact', head: true })
+        supabase.from('blogs').select('*', { count: 'exact', head: true }),
+        supabase.from('transactions').select('*', { count: 'exact', head: true }).eq('status', 'WAITING_CONFIRMATION')
       ]);
 
       return {
@@ -64,7 +66,8 @@ export default function AdminDashboardPage() {
         questions: questionCount || 0,
         packages: packageCount || 0,
         materials: materialCount || 0,
-        blogs: blogCount || 0
+        blogs: blogCount || 0,
+        pendingPayments: pendingPaymentCount || 0
       };
     },
     enabled: !!profile && profile.role === 'admin'
@@ -215,7 +218,7 @@ export default function AdminDashboardPage() {
       </div>
 
       {/* Menu Grid (Small square boxes with icon & title) */}
-      <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-4 xl:grid-cols-7 gap-4">
+      <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-4 gap-4">
         {/* Card 0: Kelola Program & Paket */}
         <Link href="/admin/paket">
           <Card className="bg-card border-border hover:border-amber-500/50 hover:shadow-md transition-all flex flex-col items-center justify-center p-6 h-36 cursor-pointer text-center group">
@@ -296,6 +299,23 @@ export default function AdminDashboardPage() {
             </div>
             <CardTitle className="text-sm font-bold text-foreground group-hover:text-emerald-600 dark:group-hover:text-emerald-400 transition-colors">
               Penarikan Komisi
+            </CardTitle>
+          </Card>
+        </Link>
+
+        {/* Card 7: Verifikasi Pembayaran Manual */}
+        <Link href="/admin/pembayaran">
+          <Card className="relative bg-card border-border hover:border-sky-500/50 hover:shadow-md transition-all flex flex-col items-center justify-center p-6 h-36 cursor-pointer text-center group">
+            {(stats?.pendingPayments || 0) > 0 && (
+              <span className="absolute top-3 right-3 px-2 py-0.5 text-[10px] font-black rounded-full bg-sky-600 text-white animate-pulse">
+                {stats?.pendingPayments}
+              </span>
+            )}
+            <div className="bg-sky-500/10 dark:bg-sky-500/20 text-sky-600 dark:text-sky-400 p-2.5 rounded-xl mb-2 group-hover:scale-110 transition-transform duration-200 shrink-0">
+              <Banknote className="h-6 w-6" />
+            </div>
+            <CardTitle className="text-sm font-bold text-foreground group-hover:text-sky-600 dark:group-hover:text-sky-400 transition-colors">
+              Verifikasi Pembayaran
             </CardTitle>
           </Card>
         </Link>

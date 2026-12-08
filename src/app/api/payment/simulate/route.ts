@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { createClient } from '@supabase/supabase-js';
 import { activateTransactionFulfillment, incrementVoucherUsage } from '@/lib/membership';
+import { getPaymentMode } from '@/lib/manual-payment';
 
 const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL || '';
 const supabaseAnonKey = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY || '';
@@ -8,6 +9,12 @@ const supabaseServiceKey = process.env.SUPABASE_SERVICE_ROLE_KEY || supabaseAnon
 
 export async function POST(req: NextRequest) {
   try {
+    if (process.env.NODE_ENV === 'production' || getPaymentMode() !== 'simulation') {
+      return NextResponse.json(
+        { error: 'Mode simulasi dinonaktifkan. Gunakan transfer bank manual atau verifikasi admin.' },
+        { status: 403 }
+      );
+    }
     // 1. Authenticate user from Bearer Token
     const authHeader = req.headers.get('Authorization');
     if (!authHeader || !authHeader.startsWith('Bearer ')) {

@@ -186,6 +186,15 @@ export interface CATState {
   resetExam: () => void;
 }
 
+export type TransactionStatus = 'PENDING' | 'WAITING_CONFIRMATION' | 'SUCCESS' | 'FAILED';
+
+export interface ManualBankAccountDetail {
+  bankCode: string;
+  bankName: string;
+  accountNumber: string;
+  accountHolder: string;
+}
+
 export interface Transaction {
   id: string;
   user_id: string;
@@ -193,17 +202,27 @@ export interface Transaction {
   plan_id?: string | null;
   title: string;
   amount: number;
-  status: 'PENDING' | 'SUCCESS' | 'FAILED';
+  status: TransactionStatus;
   payment_method: string;
   payment_detail?: string | null;
   bank_name?: string | null;
   voucher_code?: string | null;
+  payment_proof_url?: string | null;
+  sender_name?: string | null;
+  sender_bank?: string | null;
+  transfer_note?: string | null;
+  submitted_at?: string | null;
+  verified_by?: string | null;
+  verified_at?: string | null;
+  admin_note?: string | null;
   discount_detail?: {
     base_price?: number;
     member_discount?: number;
     voucher_discount?: number;
     final_product_price?: number;
     transaction_fee?: number;
+    unique_code?: number;
+    manual_account?: ManualBankAccountDetail;
     payment_url?: string;
     duitku_reference?: string;
   } | null;
