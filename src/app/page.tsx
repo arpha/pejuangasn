@@ -253,7 +253,7 @@ export default async function Home() {
   };
 
   return (
-    <div className="relative min-h-screen bg-white dark:bg-[#090D16] text-foreground flex flex-col transition-colors duration-300 overflow-hidden">
+    <div className="relative min-h-screen bg-white dark:bg-[#0B1324] text-foreground flex flex-col transition-colors duration-300 overflow-hidden">
       <script
         type="application/ld+json"
         dangerouslySetInnerHTML={{ __html: JSON.stringify(structuredData) }}
@@ -264,7 +264,7 @@ export default async function Home() {
       <div className="absolute bottom-1/3 right-1/5 w-[500px] h-[500px] bg-purple-500/5 dark:bg-purple-600/6 rounded-full blur-[150px] pointer-events-none" />
 
       {/* Header */}
-      <header className="border-b border-gray-200 dark:border-white/[0.06] bg-white/80 dark:bg-[#090D16]/80 backdrop-blur-xl sticky top-0 z-50">
+      <header className="border-b border-gray-200 dark:border-white/[0.08] bg-white/85 dark:bg-[#101B33]/90 backdrop-blur-xl sticky top-0 z-50">
         <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 h-16 flex items-center justify-between">
           <Logo />
           <nav className="flex items-center gap-4">

@@ -104,7 +104,7 @@ export default function LoginPage() {
   };
 
   return (
-    <div className="relative min-h-screen bg-gray-50 dark:bg-[#090D16] dark:bg-gradient-to-tr dark:from-[#090D16] dark:via-[#0F172A] dark:to-[#17153B] flex flex-col justify-center items-center p-4 transition-colors duration-300 overflow-hidden">
+    <div className="relative min-h-screen bg-gray-50 dark:bg-[#0B1324] dark:bg-gradient-to-tr dark:from-[#0B1324] dark:via-[#101B33] dark:to-[#182645] flex flex-col justify-center items-center p-4 transition-colors duration-300 overflow-hidden">
       {/* Decorative ambient background blobs */}
       <div className="absolute top-1/4 left-1/4 w-[400px] h-[400px] bg-indigo-500/5 dark:bg-indigo-600/10 rounded-full blur-[120px] pointer-events-none" />
       <div className="absolute bottom-1/4 right-1/4 w-[400px] h-[400px] bg-purple-500/5 dark:bg-purple-600/10 rounded-full blur-[120px] pointer-events-none" />
