@@ -20,6 +20,9 @@ interface ScratchpadProps {
   questionKey: string;
   onClose?: () => void;
   className?: string;
+  defaultExpanded?: boolean;
+  canvasHeight?: number;
+  hideHint?: boolean;
 }
 
 type ScratchMode = 'draw' | 'text';
@@ -30,6 +33,7 @@ const PEN_COLORS = [
   { label: 'Biru', value: '#2563eb' },
   { label: 'Merah', value: '#dc2626' },
   { label: 'Hijau', value: '#16a34a' },
+  { label: 'Emas', value: '#d97706' },
 ] as const;
 
 const LINE_WIDTHS = [
@@ -52,13 +56,16 @@ export default function Scratchpad({
   questionKey,
   onClose,
   className,
+  defaultExpanded = false,
+  canvasHeight,
+  hideHint = false,
 }: ScratchpadProps) {
   const [mode, setMode] = useState<ScratchMode>('draw');
   const [tool, setTool] = useState<DrawTool>('pen');
   const [penColor, setPenColor] = useState<string>(PEN_COLORS[0].value);
   const [lineWidth, setLineWidth] = useState<number>(LINE_WIDTHS[0].value);
   const [showGrid, setShowGrid] = useState<boolean>(true);
-  const [isExpanded, setIsExpanded] = useState<boolean>(false);
+  const [isExpanded, setIsExpanded] = useState<boolean>(defaultExpanded);
   const [textNote, setTextNote] = useState<string>('');
   const [undoStack, setUndoStack] = useState<string[]>([]);
 
@@ -456,7 +463,7 @@ export default function Scratchpad({
           ref={containerRef}
           className="relative w-full bg-white overflow-hidden select-none"
           style={{
-            height: isExpanded ? 380 : 250,
+            height: canvasHeight ?? (isExpanded ? 380 : 250),
             backgroundImage: showGrid
               ? 'linear-gradient(to right, rgba(148, 163, 184, 0.18) 1px, transparent 1px), linear-gradient(to bottom, rgba(148, 163, 184, 0.18) 1px, transparent 1px)'
               : undefined,
@@ -471,9 +478,11 @@ export default function Scratchpad({
             onPointerCancel={finishStroke}
             className="w-full h-full block cursor-crosshair touch-none"
           />
-          <span className="pointer-events-none absolute bottom-1.5 right-2.5 text-[10px] font-semibold text-slate-400">
-            Tersimpan otomatis per soal
-          </span>
+          {!hideHint && (
+            <span className="pointer-events-none absolute bottom-1.5 right-2.5 text-[10px] font-semibold text-slate-400">
+              Tersimpan otomatis per soal
+            </span>
+          )}
         </div>
       ) : (
         <div className="p-3 bg-muted/10">

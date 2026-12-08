@@ -15,7 +15,8 @@ import {
   FileText,
   Ticket,
   Crown,
-  Banknote
+  Banknote,
+  Film
 } from 'lucide-react';
 import { toast } from 'sonner';
 
@@ -121,7 +122,12 @@ export default function AdminDashboardPage() {
           <h1 className="text-3xl font-extrabold text-foreground tracking-tight">Dashboard Admin</h1>
           <p className="text-muted-foreground">Kelola simulasi tryout CAT, soal, materi, dan tinjau performa sistem.</p>
         </div>
-        <div className="flex gap-3">
+        <div className="flex flex-wrap gap-3">
+          <Link href="/admin/konten">
+            <Button size="sm" variant="outline" className="border-amber-500/40 bg-amber-500/10 hover:bg-amber-500/20 text-amber-700 dark:text-amber-300 font-bold h-10 px-4 shadow-sm flex items-center gap-2">
+              <Film className="h-4 w-4" /> Studio Konten Medsos
+            </Button>
+          </Link>
           <Link href="/admin/soal">
             <Button size="sm" className="bg-indigo-600 hover:bg-indigo-700 text-white font-bold h-10 px-4 shadow-sm flex items-center gap-2">
               <Plus className="h-4 w-4" /> Kelola Bank Soal
