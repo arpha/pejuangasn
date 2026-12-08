@@ -2,7 +2,6 @@ export type CategoryType = string;
 export const SKD_CATEGORIES = ['TWK', 'TIU', 'TKP'] as const;
 export type RoleType = 'user' | 'admin';
 export type SubscriptionType = 'TRIAL' | 'PRO' | 'EXPIRED' | 'FREE' | 'PREMIUM';
-export type ContentTierType = 'FREE' | 'PREMIUM';
 export type AttemptStatusType = 'IN_PROGRESS' | 'COMPLETED' | 'KELUAR';
 export type DifficultyType = 'MUDAH' | 'SEDANG' | 'SULIT';
 export type TryoutCategoryType = 'MANDIRI' | 'KELOMPOK';
@@ -66,6 +65,8 @@ export interface UserProfile {
   province?: string;
   regency?: string;
   gender?: 'LAKI_LAKI' | 'PEREMPUAN';
+  active_session_token?: string | null;
+  last_login_at?: string | null;
 }
 
 export interface Material {
@@ -83,7 +84,7 @@ export interface Package {
   id: string;
   title: string;
   description: string | null;
-  type: ContentTierType;
+  type: SubscriptionType;
   category?: TryoutCategoryType;
   program_id?: string | null;
   scoring_mode?: ScoringModeType;
@@ -132,7 +133,7 @@ export interface Question {
   option_e_image_url?: string | null;
   explanation_image_url?: string | null;
   difficulty?: DifficultyType;
-  type?: ContentTierType;
+  type?: SubscriptionType;
   material_id?: string | null;
   created_at: string;
   order_index?: number; // Junction info
@@ -175,7 +176,7 @@ export interface CATState {
   flaggedQuestions: Record<string, boolean>; // questionId -> isFlagged (ragu-ragu)
   timeLeft: number; // in seconds
   isActive: boolean;
-  
+
   // Actions
   startExam: (attemptId: string, examId: string, questions: Question[], durationMinutes: number) => void;
   selectOption: (questionId: string, option: string) => void;
@@ -186,15 +187,6 @@ export interface CATState {
   resetExam: () => void;
 }
 
-export type TransactionStatus = 'PENDING' | 'WAITING_CONFIRMATION' | 'SUCCESS' | 'FAILED';
-
-export interface ManualBankAccountDetail {
-  bankCode: string;
-  bankName: string;
-  accountNumber: string;
-  accountHolder: string;
-}
-
 export interface Transaction {
   id: string;
   user_id: string;
@@ -202,27 +194,17 @@ export interface Transaction {
   plan_id?: string | null;
   title: string;
   amount: number;
-  status: TransactionStatus;
+  status: 'PENDING' | 'SUCCESS' | 'FAILED';
   payment_method: string;
   payment_detail?: string | null;
   bank_name?: string | null;
   voucher_code?: string | null;
-  payment_proof_url?: string | null;
-  sender_name?: string | null;
-  sender_bank?: string | null;
-  transfer_note?: string | null;
-  submitted_at?: string | null;
-  verified_by?: string | null;
-  verified_at?: string | null;
-  admin_note?: string | null;
   discount_detail?: {
     base_price?: number;
     member_discount?: number;
     voucher_discount?: number;
     final_product_price?: number;
     transaction_fee?: number;
-    unique_code?: number;
-    manual_account?: ManualBankAccountDetail;
     payment_url?: string;
     duitku_reference?: string;
   } | null;

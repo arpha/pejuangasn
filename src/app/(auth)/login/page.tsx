@@ -14,12 +14,13 @@ import { Label } from '@/components/ui/label';
 import { Card, CardContent, CardDescription, CardFooter, CardHeader, CardTitle } from '@/components/ui/card';
 import { loginSchema, LoginInput } from '@/lib/validations';
 import { supabase } from '@/lib/supabase';
-import { useAuthStore } from '@/store/useAuthStore';
+import { generateSessionToken, useAuthStore } from '@/store/useAuthStore';
 import { LogoIcon } from '@/components/logo';
 
 export default function LoginPage() {
   const router = useRouter();
   const setProfile = useAuthStore((state) => state.setProfile);
+  const setSessionToken = useAuthStore((state) => state.setSessionToken);
   const [isSubmitting, setIsSubmitting] = useState(false);
 
   const {
@@ -47,11 +48,24 @@ export default function LoginPage() {
         throw new Error('Gagal mendapatkan informasi user');
       }
 
-      // 2. Sync expiry status (safe if migration not yet applied) and Fetch User Profile from DB
+      // 2. Sync expiry status (safe if migration not yet applied), register single active session, and fetch User Profile from DB
+      const newSessionToken = generateSessionToken();
       try {
         await supabase.rpc('sync_user_membership_status', { p_user_id: authData.user.id });
       } catch {
         // Fallback silently if RPC does not exist yet
+      }
+
+      try {
+        await supabase
+          .from('profiles')
+          .update({
+            active_session_token: newSessionToken,
+            last_login_at: new Date().toISOString(),
+          })
+          .eq('id', authData.user.id);
+      } catch {
+        // Fallback silently if migration column does not exist yet
       }
 
       const { data: profileData, error: profileError } = await supabase
@@ -76,6 +90,7 @@ export default function LoginPage() {
         whatsapp: authData.user.user_metadata?.whatsapp || '',
       };
 
+      setSessionToken(newSessionToken);
       setProfile(mergedProfile);
 
       toast.success('Login berhasil! Selamat datang kembali.');

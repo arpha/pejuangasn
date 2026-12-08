@@ -32,7 +32,7 @@ import { supabase } from '@/lib/supabase';
 export default function DashboardLayout({ children }: { children: React.ReactNode }) {
   const router = useRouter();
   const pathname = usePathname();
-  const { profile, loading, logout, setProfile } = useAuthStore();
+  const { profile, sessionToken, loading, logout, setProfile } = useAuthStore();
   const { tier, trialDaysRemaining } = useProgramAccess();
   const [isMobileMenuOpen, setIsMobileMenuOpen] = useState(false);
   const [isSidebarCollapsed, setIsSidebarCollapsed] = useState(false);
@@ -77,6 +77,13 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
                 toast.error('Gagal mengambil data dari database: ' + profileError.message);
               }
             } else if (profileData) {
+              if (profileData.active_session_token && profileData.active_session_token !== sessionToken) {
+                await supabase.auth.signOut();
+                logout();
+                toast.error('Sesi Anda berakhir karena akun login di perangkat lain.');
+                router.push('/login');
+                return;
+              }
               setProfile({
                 ...profile,
                 ...profileData,
@@ -91,9 +98,58 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
       
       syncProfile();
     }
-  }, [profile, loading, isPublicRoute, router, setProfile, hasSynced]);
+  }, [profile, sessionToken, loading, isPublicRoute, router, setProfile, logout, hasSynced]);
 
-  const handleLogout = () => {
+  useEffect(() => {
+    if (!profile) return;
+
+    let isChecking = false;
+    const verifySingleSession = async () => {
+      if (isChecking) return;
+      isChecking = true;
+      try {
+        const { data } = await supabase
+          .from('profiles')
+          .select('active_session_token')
+          .eq('id', profile.id)
+          .maybeSingle();
+
+        if (data?.active_session_token && data.active_session_token !== sessionToken) {
+          await supabase.auth.signOut();
+          logout();
+          toast.error('Sesi Anda berakhir karena akun login di perangkat lain.');
+          router.push('/login');
+        }
+      } catch {
+        // Ignore transient network errors during background session check
+      } finally {
+        isChecking = false;
+      }
+    };
+
+    const intervalId = setInterval(verifySingleSession, 30000);
+    const handleVisibilityOrFocus = () => {
+      if (document.visibilityState === 'visible') {
+        verifySingleSession();
+      }
+    };
+
+    window.addEventListener('focus', handleVisibilityOrFocus);
+    document.addEventListener('visibilitychange', handleVisibilityOrFocus);
+
+    return () => {
+      clearInterval(intervalId);
+      window.removeEventListener('focus', handleVisibilityOrFocus);
+      document.removeEventListener('visibilitychange', handleVisibilityOrFocus);
+    };
+  }, [profile, sessionToken, logout, router]);
+
+  const handleLogout = async () => {
+    try {
+      await supabase.auth.signOut();
+    } catch {
+      // Proceed with local logout even if signOut request fails
+    }
     logout();
     toast.success('Berhasil keluar dari akun');
     router.push('/');

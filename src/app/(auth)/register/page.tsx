@@ -14,12 +14,13 @@ import { Label } from '@/components/ui/label';
 import { Card, CardContent, CardDescription, CardFooter, CardHeader, CardTitle } from '@/components/ui/card';
 import { registerSchema, RegisterInput } from '@/lib/validations';
 import { supabase } from '@/lib/supabase';
-import { useAuthStore } from '@/store/useAuthStore';
+import { generateSessionToken, useAuthStore } from '@/store/useAuthStore';
 import { LogoIcon } from '@/components/logo';
 
 export default function RegisterPage() {
   const router = useRouter();
   const setProfile = useAuthStore((state) => state.setProfile);
+  const setSessionToken = useAuthStore((state) => state.setSessionToken);
   const [isSubmitting, setIsSubmitting] = useState(false);
 
   const {
@@ -91,6 +92,20 @@ export default function RegisterPage() {
         whatsapp: data.whatsapp,
       };
 
+      const newSessionToken = generateSessionToken();
+      try {
+        await supabase
+          .from('profiles')
+          .update({
+            active_session_token: newSessionToken,
+            last_login_at: new Date().toISOString(),
+          })
+          .eq('id', authData.user.id);
+      } catch {
+        // Fallback silently if migration column does not exist yet
+      }
+
+      setSessionToken(newSessionToken);
       setProfile(clientProfile);
       toast.success('Pendaftaran berhasil! Masa Trial 3 hari akses penuh telah aktif.');
       router.push('/dashboard');
