@@ -365,12 +365,12 @@ export default async function Home() {
       <section className="relative py-16 border-t border-gray-100 dark:border-white/[0.04]">
         <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
           <div className="text-center max-w-2xl mx-auto mb-12">
-            <div className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full text-xs font-bold bg-sky-500/10 text-sky-600 dark:text-sky-400 border border-sky-500/20 mb-4">
+            <div className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full text-xs font-bold bg-amber-400/15 text-amber-600 dark:text-amber-400 border border-amber-400/30 mb-4">
               <Layers className="h-3.5 w-3.5" /> Cakupan Seleksi Lengkap
             </div>
-            <h2 className="text-3xl md:text-4xl font-black text-gray-900 dark:text-white tracking-tight">
+            <h2 className="text-3xl md:text-4xl font-black text-[#101B33] dark:text-white tracking-tight">
               Satu Platform untuk{' '}
-              <span className="text-sky-600 dark:text-sky-400">Beragam Jalur Seleksi</span>
+              <span className="text-amber-500 dark:text-amber-400">Beragam Jalur Seleksi</span>
             </h2>
             <p className="text-gray-500 dark:text-slate-400 mt-3 text-sm sm:text-base">
               Pilih paket belajar sesuai target ujian Anda — mulai dari CPNS &amp; PPPK, Sekolah Kedinasan, Rekrutmen Perusahaan, hingga TPA UTBK-SNBT.
@@ -423,7 +423,7 @@ export default async function Home() {
       <section className="relative py-20 border-t border-gray-100 dark:border-white/[0.04] bg-gray-50/50 dark:bg-transparent">
         <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
           <div className="text-center max-w-2xl mx-auto mb-14">
-            <div className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full text-xs font-bold bg-indigo-500/10 text-indigo-600 dark:text-indigo-400 border border-indigo-500/20 mb-4">
+            <div className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full text-xs font-bold bg-amber-400/15 text-amber-600 dark:text-amber-400 border border-amber-400/30 mb-4">
               <Zap className="h-3.5 w-3.5" /> Fitur Lengkap
             </div>
             <h2 className="text-3xl md:text-4xl font-black text-[#101B33] dark:text-white tracking-tight">
@@ -476,12 +476,12 @@ export default async function Home() {
       <section className="relative py-20 border-t border-gray-100 dark:border-white/[0.04]">
         <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
           <div className="text-center max-w-2xl mx-auto mb-14">
-            <div className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full text-xs font-bold bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 border border-emerald-500/20 mb-4">
+            <div className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full text-xs font-bold bg-amber-400/15 text-amber-600 dark:text-amber-400 border border-amber-400/30 mb-4">
               <TrendingUp className="h-3.5 w-3.5" /> Alur Belajar
             </div>
-            <h2 className="text-3xl md:text-4xl font-black text-gray-900 dark:text-white tracking-tight">
+            <h2 className="text-3xl md:text-4xl font-black text-[#101B33] dark:text-white tracking-tight">
               4 Langkah Menuju{' '}
-              <span className="text-emerald-600 dark:text-emerald-400">Target Kelulusan</span>
+              <span className="text-amber-500 dark:text-amber-400">Target Kelulusan</span>
             </h2>
           </div>
 
@@ -514,7 +514,7 @@ export default async function Home() {
             <div className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full text-xs font-bold bg-amber-500/10 text-amber-600 dark:text-amber-400 border border-amber-500/20 mb-4">
               <Crown className="h-3.5 w-3.5" /> Paket Harga
             </div>
-            <h2 className="text-3xl md:text-4xl font-black text-gray-900 dark:text-white tracking-tight">
+            <h2 className="text-3xl md:text-4xl font-black text-[#101B33] dark:text-white tracking-tight">
               Pilih Paket yang{' '}
               <span className="text-amber-500 dark:text-amber-400">Cocok untuk Anda</span>
             </h2>
@@ -591,12 +591,12 @@ export default async function Home() {
       <section className="relative py-20 border-t border-gray-100 dark:border-white/[0.04]">
         <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
           <div className="text-center max-w-2xl mx-auto mb-14">
-            <div className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full text-xs font-bold bg-rose-500/10 text-rose-600 dark:text-rose-400 border border-rose-500/20 mb-4">
+            <div className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full text-xs font-bold bg-amber-400/15 text-amber-600 dark:text-amber-400 border border-amber-400/30 mb-4">
               <MessageSquare className="h-3.5 w-3.5" /> Testimoni
             </div>
-            <h2 className="text-3xl md:text-4xl font-black text-gray-900 dark:text-white tracking-tight">
+            <h2 className="text-3xl md:text-4xl font-black text-[#101B33] dark:text-white tracking-tight">
               Cerita Sukses{' '}
-              <span className="text-rose-600 dark:text-rose-400">KelasKuy</span>
+              <span className="text-amber-500 dark:text-amber-400">KelasKuy</span>
             </h2>
           </div>
 
@@ -628,10 +628,10 @@ export default async function Home() {
             <div className="absolute top-0 right-0 w-[300px] h-[300px] bg-indigo-500/5 rounded-full blur-[80px] pointer-events-none" />
             <div className="relative grid grid-cols-1 md:grid-cols-2 gap-8 items-center">
               <div className="space-y-5">
-                <div className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full text-xs font-bold bg-purple-500/10 dark:bg-purple-500/15 text-purple-600 dark:text-purple-400 border border-purple-500/20">
+                <div className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full text-xs font-bold bg-amber-400/15 text-amber-600 dark:text-amber-400 border border-amber-400/30">
                   <Share2 className="h-3.5 w-3.5" /> Program Afiliasi
                 </div>
-                <h2 className="text-3xl md:text-4xl font-black text-gray-900 dark:text-white leading-tight">
+                <h2 className="text-3xl md:text-4xl font-black text-[#101B33] dark:text-white leading-tight">
                   Ajak Teman, Dapatkan{' '}
                   <span className="text-amber-500 dark:text-amber-400">Komisi Setiap Transaksi</span>
                 </h2>
@@ -668,7 +668,7 @@ export default async function Home() {
       {/* ═══════════════════════════════════════════════════════ */}
       <section className="relative py-20 border-t border-gray-100 dark:border-white/[0.04] bg-gray-50/50 dark:bg-transparent">
         <div className="max-w-3xl mx-auto px-4 sm:px-6 lg:px-8 text-center">
-          <h2 className="text-3xl md:text-4xl font-black text-gray-900 dark:text-white tracking-tight mb-4">
+          <h2 className="text-3xl md:text-4xl font-black text-[#101B33] dark:text-white tracking-tight mb-4">
             Siap Raih Karier &amp; Kampus Impian?
           </h2>
           <p className="text-gray-500 dark:text-slate-400 mb-8 text-base max-w-lg mx-auto">
