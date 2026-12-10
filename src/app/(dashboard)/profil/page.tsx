@@ -258,11 +258,28 @@ export default function ProfilePage() {
     }
   };
 
-  const activePaymentMode = getPaymentMode();
+  const { data: paymentModeData } = useQuery<{ payment_mode: 'manual' | 'duitku' }>({
+    queryKey: ['payment-mode'],
+    queryFn: async () => {
+      const res = await fetch('/api/payment/mode', { cache: 'no-store' });
+      if (!res.ok) return { payment_mode: getPaymentMode() === 'duitku' ? 'duitku' : 'manual' };
+      return res.json();
+    },
+    staleTime: 10000,
+  });
+
+  const activePaymentMode = paymentModeData?.payment_mode || getPaymentMode();
   const isManualPaymentMode = activePaymentMode === 'manual';
   const [paymentType, setPaymentType] = useState<'bank_transfer' | 'qris' | 'manual_transfer'>(
     isManualPaymentMode ? 'manual_transfer' : 'bank_transfer'
   );
+
+  useEffect(() => {
+    setPaymentType((prev) => {
+      if (isManualPaymentMode) return 'manual_transfer';
+      return prev === 'manual_transfer' ? 'bank_transfer' : prev;
+    });
+  }, [isManualPaymentMode]);
   const [selectedBank, setSelectedBank] = useState<'bca' | 'bni' | 'bri'>('bca');
   const [isProcessingCheckout, setIsProcessingCheckout] = useState(false);
   const [isCancellingCheckout, setIsCancellingCheckout] = useState(false);

@@ -23,6 +23,7 @@ import { supabase } from '@/lib/supabase';
 import { cn } from '@/lib/utils';
 import { useAuthStore } from '@/store/useAuthStore';
 import { Button } from '@/components/ui/button';
+import AdminPaymentModeCard from '@/components/AdminPaymentModeCard';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
@@ -248,6 +249,9 @@ export default function AdminVerifikasiPembayaranPage() {
           Muat Ulang
         </Button>
       </div>
+
+      {/* Payment Mode Switch */}
+      <AdminPaymentModeCard />
 
       {/* Summary Cards */}
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">

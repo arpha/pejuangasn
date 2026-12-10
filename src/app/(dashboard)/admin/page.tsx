@@ -25,6 +25,7 @@ import { useAuthStore } from '@/store/useAuthStore';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
 import AdminMaintenanceCard from '@/components/AdminMaintenanceCard';
+import AdminPaymentModeCard from '@/components/AdminPaymentModeCard';
 
 export default function AdminDashboardPage() {
   const router = useRouter();
@@ -226,6 +227,9 @@ export default function AdminDashboardPage() {
 
       {/* Website Maintenance Control */}
       <AdminMaintenanceCard />
+
+      {/* Payment Mode Control */}
+      <AdminPaymentModeCard />
 
       {/* Menu Grid (Small square boxes with icon & title) */}
       <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-4 gap-4">

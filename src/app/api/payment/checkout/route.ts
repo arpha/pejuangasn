@@ -62,10 +62,32 @@ export async function POST(req: NextRequest) {
       return NextResponse.json({ error: 'Failed to retrieve user profile' }, { status: 400 });
     }
 
-    // 3. Parse payment choices from request body
+    const supabaseServiceKey = process.env.SUPABASE_SERVICE_ROLE_KEY || supabaseAnonKey;
+    const supabaseAdmin = createClient(supabaseUrl, supabaseServiceKey, {
+      auth: {
+        persistSession: false,
+        autoRefreshToken: false,
+      },
+    });
+
+    // 3. Parse payment choices from request body & resolve admin-configured payment mode
     const body = await req.json().catch(() => ({}));
     const { paymentType: rawPaymentType, bank, voucherCode, packageId, planId } = body;
-    const paymentMode = getPaymentMode();
+
+    let paymentMode = getPaymentMode();
+    try {
+      const { data: siteSetting } = await supabaseAdmin
+        .from('site_settings')
+        .select('payment_mode')
+        .eq('id', 'global')
+        .maybeSingle();
+      if (siteSetting?.payment_mode === 'duitku' || siteSetting?.payment_mode === 'manual') {
+        paymentMode = siteSetting.payment_mode;
+      }
+    } catch {
+      // Fallback to env-configured payment mode if site_settings is unavailable
+    }
+
     const effectivePaymentType: 'bank_transfer' | 'qris' | 'manual_transfer' =
       paymentMode === 'manual' || rawPaymentType === 'manual_transfer'
         ? 'manual_transfer'
@@ -78,14 +100,6 @@ export async function POST(req: NextRequest) {
     ) {
       return NextResponse.json({ error: 'Invalid request: Missing paymentType or bank choice' }, { status: 400 });
     }
-
-    const supabaseServiceKey = process.env.SUPABASE_SERVICE_ROLE_KEY || supabaseAnonKey;
-    const supabaseAdmin = createClient(supabaseUrl, supabaseServiceKey, {
-      auth: {
-        persistSession: false,
-        autoRefreshToken: false,
-      },
-    });
 
     let baseAmount = 149000;
     let transactionTitle = 'Upgrade Keanggotaan PREMIUM';
