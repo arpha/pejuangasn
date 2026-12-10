@@ -281,6 +281,10 @@ export default function ProfilePage() {
     });
   }, [isManualPaymentMode]);
   const [selectedBank, setSelectedBank] = useState<'bca' | 'bni' | 'bri'>('bca');
+  const [selectedDuitkuCode, setSelectedDuitkuCode] = useState<string>('BC');
+  const [duitkuCategoryFilter, setDuitkuCategoryFilter] = useState<
+    'all' | 'va' | 'qris' | 'ewallet' | 'retail' | 'card' | 'other'
+  >('all');
   const [isProcessingCheckout, setIsProcessingCheckout] = useState(false);
   const [isCancellingCheckout, setIsCancellingCheckout] = useState(false);
 
@@ -431,11 +435,12 @@ export default function ProfilePage() {
     toast.info('Voucher dihapus.');
   };
 
-  const checkoutPricing = checkoutPackageId && checkoutPackage
+  const baseProductPricing = checkoutPackageId && checkoutPackage
     ? calculatePlanCheckoutPricing({
         basePrice: checkoutPackage.price || 0,
         voucher: appliedVoucher,
         paymentType,
+        overrideTransactionFee: 0,
       })
     : calculatePlanCheckoutPricing({
         basePrice: selectedPlan?.price ?? 149000,
@@ -449,6 +454,58 @@ export default function ProfilePage() {
         planId: selectedPlan && !isLegacyPlanPlaceholder ? selectedPlan.id : null,
         voucher: appliedVoucher,
         paymentType,
+        overrideTransactionFee: 0,
+      });
+
+  const { data: duitkuMethodsResponse, isLoading: isLoadingDuitkuMethods } = useQuery<{
+    methods: Array<{
+      paymentMethod: string;
+      paymentName: string;
+      paymentImage?: string;
+      totalFee: number;
+      category: 'va' | 'qris' | 'ewallet' | 'retail' | 'card' | 'other';
+    }>;
+    source: 'duitku_api' | 'fallback';
+  }>({
+    queryKey: ['duitku-methods', baseProductPricing.finalProductPrice],
+    queryFn: async () => {
+      const res = await fetch(
+        `/api/payment/duitku-methods?amount=${baseProductPricing.finalProductPrice}`,
+        { cache: 'no-store' }
+      );
+      if (!res.ok) throw new Error('Gagal memuat metode pembayaran Duitku');
+      return res.json();
+    },
+    enabled: !isManualPaymentMode && baseProductPricing.finalProductPrice > 0,
+    staleTime: 60 * 1000,
+  });
+
+  const duitkuMethods = duitkuMethodsResponse?.methods || [];
+  const selectedDuitkuMethod =
+    duitkuMethods.find((m) => m.paymentMethod === selectedDuitkuCode) ||
+    duitkuMethods[0] ||
+    null;
+
+  const checkoutPricing = checkoutPackageId && checkoutPackage
+    ? calculatePlanCheckoutPricing({
+        basePrice: checkoutPackage.price || 0,
+        voucher: appliedVoucher,
+        paymentType: isManualPaymentMode ? 'manual_transfer' : 'duitku',
+        overrideTransactionFee: !isManualPaymentMode ? selectedDuitkuMethod?.totalFee : undefined,
+      })
+    : calculatePlanCheckoutPricing({
+        basePrice: selectedPlan?.price ?? 149000,
+        memberPrice: selectedPlan?.member_price ?? null,
+        hasActiveMembership: Boolean(
+          selectedPlan && hasAnyActiveMembership && !activePlanIds.includes(selectedPlan.id)
+        ),
+        activePlanIds,
+        activeGroupTypes,
+        upgradeDiscounts,
+        planId: selectedPlan && !isLegacyPlanPlaceholder ? selectedPlan.id : null,
+        voucher: appliedVoucher,
+        paymentType: isManualPaymentMode ? 'manual_transfer' : 'duitku',
+        overrideTransactionFee: !isManualPaymentMode ? selectedDuitkuMethod?.totalFee : undefined,
       });
 
   const displayBasePrice = checkoutPricing.basePrice;
@@ -478,8 +535,13 @@ export default function ProfilePage() {
           'Authorization': `Bearer ${session.access_token}`
         },
         body: JSON.stringify({
-          paymentType: paymentType,
-          bank: paymentType === 'bank_transfer' ? selectedBank : undefined,
+          paymentType: isManualPaymentMode
+            ? 'manual_transfer'
+            : selectedDuitkuMethod
+              ? 'duitku'
+              : paymentType,
+          duitkuMethod: !isManualPaymentMode ? selectedDuitkuMethod?.paymentMethod : undefined,
+          bank: !isManualPaymentMode && !selectedDuitkuMethod && paymentType === 'bank_transfer' ? selectedBank : undefined,
           voucherCode: appliedVoucher?.code || undefined,
           packageId: checkoutPackageId || undefined,
           planId: !checkoutPackageId && selectedPlan && !isLegacyPlanPlaceholder ? selectedPlan.id : undefined,
@@ -1859,26 +1921,126 @@ export default function ProfilePage() {
                             </p>
                           </div>
                         ) : (
-                          <>
-                            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                              <button type="button" onClick={() => setPaymentType('bank_transfer')} className={cn("flex items-center justify-between p-4 rounded-xl border text-left transition-all duration-200 cursor-pointer", paymentType === 'bank_transfer' ? "bg-indigo-600/10 border-indigo-500 text-foreground ring-1 ring-indigo-500/20" : "bg-muted/10 border-border text-muted-foreground hover:bg-muted/30 hover:text-foreground")}>
-                                <div className="space-y-1"><p className="text-sm font-bold">Virtual Account Bank</p><p className="text-[10px] opacity-75">BCA, BNI, atau BRI</p></div>
-                                <CreditCard className="h-5 w-5" />
-                              </button>
-                              <button type="button" onClick={() => setPaymentType('qris')} className={cn("flex items-center justify-between p-4 rounded-xl border text-left transition-all duration-200 cursor-pointer", paymentType === 'qris' ? "bg-indigo-600/10 border-indigo-500 text-foreground ring-1 ring-indigo-500/20" : "bg-muted/10 border-border text-muted-foreground hover:bg-muted/30 hover:text-foreground")}>
-                                <div className="space-y-1"><p className="text-sm font-bold">QRIS E-Wallet</p><p className="text-[10px] opacity-75">GoPay, OVO, ShopeePay, dll</p></div>
-                                <QrCode className="h-5 w-5" />
-                              </button>
-                            </div>
-                            {paymentType === 'bank_transfer' && (
-                              <div className="p-3 border border-border bg-muted/20 rounded-xl space-y-2">
-                                <p className="text-[10px] font-bold text-muted-foreground uppercase">Pilih Bank:</p>
-                                <div className="grid grid-cols-3 gap-2">
-                                  {['bca', 'bni', 'bri'].map((b) => (<button key={b} type="button" onClick={() => setSelectedBank(b as any)} className={cn("py-2 px-3 text-xs font-black rounded-lg border text-center transition-all uppercase font-mono tracking-wider cursor-pointer", selectedBank === b ? "bg-indigo-600 text-white border-indigo-600 shadow-sm" : "bg-card border-border text-muted-foreground hover:text-foreground hover:bg-muted/40")}>{b}</button>))}
-                                </div>
+                          <div className="space-y-3">
+                            {isLoadingDuitkuMethods ? (
+                              <div className="p-4 rounded-xl border border-border bg-muted/10 flex items-center gap-2 text-xs text-muted-foreground">
+                                <Loader2 className="h-4 w-4 animate-spin" />
+                                Memuat metode pembayaran &amp; biaya Duitku...
                               </div>
+                            ) : duitkuMethods.length > 0 ? (
+                              <>
+                                {/* Category Filter Pills */}
+                                <div className="flex flex-wrap gap-1.5">
+                                  {(
+                                    [
+                                      { key: 'all', label: 'Semua' },
+                                      { key: 'va', label: 'Virtual Account' },
+                                      { key: 'qris', label: 'QRIS' },
+                                      { key: 'ewallet', label: 'E-Wallet' },
+                                      { key: 'retail', label: 'Minimarket' },
+                                      { key: 'card', label: 'Kartu Kredit' },
+                                    ] as const
+                                  )
+                                    .filter(
+                                      (tab) =>
+                                        tab.key === 'all' ||
+                                        duitkuMethods.some((m) => m.category === tab.key)
+                                    )
+                                    .map((tab) => (
+                                      <button
+                                        key={tab.key}
+                                        type="button"
+                                        onClick={() => setDuitkuCategoryFilter(tab.key)}
+                                        className={cn(
+                                          'px-2.5 py-1 rounded-lg text-[11px] font-bold border transition-all cursor-pointer',
+                                          duitkuCategoryFilter === tab.key
+                                            ? 'bg-amber-500 text-slate-950 border-amber-500'
+                                            : 'bg-muted/20 text-muted-foreground border-border hover:text-foreground'
+                                        )}
+                                      >
+                                        {tab.label}
+                                      </button>
+                                    ))}
+                                </div>
+
+                                {/* All Available Duitku Payment Methods */}
+                                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 max-h-72 overflow-y-auto pr-1">
+                                  {duitkuMethods
+                                    .filter(
+                                      (m) =>
+                                        duitkuCategoryFilter === 'all' ||
+                                        m.category === duitkuCategoryFilter
+                                    )
+                                    .map((method) => {
+                                      const isSelectedMethod =
+                                        selectedDuitkuMethod?.paymentMethod === method.paymentMethod;
+                                      return (
+                                        <button
+                                          key={method.paymentMethod}
+                                          type="button"
+                                          onClick={() => setSelectedDuitkuCode(method.paymentMethod)}
+                                          className={cn(
+                                            'flex items-center justify-between gap-3 p-3 rounded-xl border text-left transition-all duration-200 cursor-pointer',
+                                            isSelectedMethod
+                                              ? 'bg-amber-500/10 border-amber-500 text-foreground ring-1 ring-amber-500/30'
+                                              : 'bg-muted/10 border-border text-muted-foreground hover:bg-muted/30 hover:text-foreground'
+                                          )}
+                                        >
+                                          <div className="flex items-center gap-2.5 min-w-0">
+                                            {method.paymentImage ? (
+                                              // eslint-disable-next-line @next/next/no-img-element
+                                              <img
+                                                src={method.paymentImage}
+                                                alt={method.paymentName}
+                                                className="h-7 w-11 object-contain rounded bg-white p-0.5 shrink-0"
+                                              />
+                                            ) : (
+                                              <div className="h-7 w-11 rounded bg-muted flex items-center justify-center shrink-0">
+                                                <CreditCard className="h-4 w-4" />
+                                              </div>
+                                            )}
+                                            <div className="min-w-0">
+                                              <p className="text-xs font-extrabold text-foreground truncate">
+                                                {method.paymentName}
+                                              </p>
+                                              <p className="text-[10px] font-semibold text-muted-foreground">
+                                                {method.totalFee > 0
+                                                  ? `+ Biaya Rp ${new Intl.NumberFormat('id-ID').format(method.totalFee)}`
+                                                  : 'Biaya Rp 0'}
+                                              </p>
+                                            </div>
+                                          </div>
+                                          {isSelectedMethod && (
+                                            <CheckCircle2 className="h-4 w-4 text-amber-500 shrink-0" />
+                                          )}
+                                        </button>
+                                      );
+                                    })}
+                                </div>
+                              </>
+                            ) : (
+                              <>
+                                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                                  <button type="button" onClick={() => setPaymentType('bank_transfer')} className={cn("flex items-center justify-between p-4 rounded-xl border text-left transition-all duration-200 cursor-pointer", paymentType === 'bank_transfer' ? "bg-indigo-600/10 border-indigo-500 text-foreground ring-1 ring-indigo-500/20" : "bg-muted/10 border-border text-muted-foreground hover:bg-muted/30 hover:text-foreground")}>
+                                    <div className="space-y-1"><p className="text-sm font-bold">Virtual Account Bank</p><p className="text-[10px] opacity-75">BCA, BNI, atau BRI</p></div>
+                                    <CreditCard className="h-5 w-5" />
+                                  </button>
+                                  <button type="button" onClick={() => setPaymentType('qris')} className={cn("flex items-center justify-between p-4 rounded-xl border text-left transition-all duration-200 cursor-pointer", paymentType === 'qris' ? "bg-indigo-600/10 border-indigo-500 text-foreground ring-1 ring-indigo-500/20" : "bg-muted/10 border-border text-muted-foreground hover:bg-muted/30 hover:text-foreground")}>
+                                    <div className="space-y-1"><p className="text-sm font-bold">QRIS E-Wallet</p><p className="text-[10px] opacity-75">GoPay, OVO, ShopeePay, dll</p></div>
+                                    <QrCode className="h-5 w-5" />
+                                  </button>
+                                </div>
+                                {paymentType === 'bank_transfer' && (
+                                  <div className="p-3 border border-border bg-muted/20 rounded-xl space-y-2">
+                                    <p className="text-[10px] font-bold text-muted-foreground uppercase">Pilih Bank:</p>
+                                    <div className="grid grid-cols-3 gap-2">
+                                      {['bca', 'bni', 'bri'].map((b) => (<button key={b} type="button" onClick={() => setSelectedBank(b as any)} className={cn("py-2 px-3 text-xs font-black rounded-lg border text-center transition-all uppercase font-mono tracking-wider cursor-pointer", selectedBank === b ? "bg-indigo-600 text-white border-indigo-600 shadow-sm" : "bg-card border-border text-muted-foreground hover:text-foreground hover:bg-muted/40")}>{b}</button>))}
+                                    </div>
+                                  </div>
+                                )}
+                              </>
                             )}
-                          </>
+                          </div>
                         )}
                         <div className="pt-3 border-t border-border/60 space-y-2">
                           <p className="text-xs font-bold text-muted-foreground uppercase">2. Voucher Promo (Opsional)</p>
@@ -1912,7 +2074,7 @@ export default function ProfilePage() {
                           <p className="text-[10px] text-muted-foreground mt-1">
                             {isManualPaymentMode
                               ? `*Tanpa biaya admin (Rp 0). Kode unik 3 digit akan ditambahkan otomatis saat tagihan dibuat${displayDiscount > 0 ? ` setelah potongan voucher ${appliedVoucher.code}` : ''}.`
-                              : `*Termasuk biaya ${displayFee === 0 ? 'Rp 0' : paymentType === 'bank_transfer' ? 'VA (Rp 4.500)' : `QRIS (Rp ${new Intl.NumberFormat('id-ID').format(displayFee)})`}${displayDiscount > 0 ? ` dan potongan voucher ${appliedVoucher.code} (Rp ${new Intl.NumberFormat('id-ID').format(displayDiscount)})` : ''}.`}
+                              : `*Termasuk biaya ${selectedDuitkuMethod ? selectedDuitkuMethod.paymentName : 'layanan'} (Rp ${new Intl.NumberFormat('id-ID').format(displayFee)})${displayDiscount > 0 ? ` dan potongan voucher ${appliedVoucher.code} (Rp ${new Intl.NumberFormat('id-ID').format(displayDiscount)})` : ''}.`}
                           </p>
                         </div>
                         <Button onClick={handleUpgradeNow} disabled={isProcessingCheckout} className="w-full sm:w-auto font-black bg-gradient-to-r from-amber-500 to-amber-600 hover:from-amber-600 hover:to-amber-700 text-slate-950 px-8 h-11 rounded-xl shadow-lg shadow-amber-500/15">

@@ -10,8 +10,10 @@ import {
   type MembershipWithPlanPrograms,
 } from '@/lib/membership';
 import {
+  computeDuitkuFallbackFee,
   createDuitkuInquirySignature,
   createDuitkuPopSignature,
+  fetchDuitkuPaymentMethods,
   getDuitkuConfig,
   getDuitkuQrisCandidates,
   resolveDuitkuPaymentMethod,
@@ -72,7 +74,7 @@ export async function POST(req: NextRequest) {
 
     // 3. Parse payment choices from request body & resolve admin-configured payment mode
     const body = await req.json().catch(() => ({}));
-    const { paymentType: rawPaymentType, bank, voucherCode, packageId, planId } = body;
+    const { paymentType: rawPaymentType, bank, duitkuMethod, voucherCode, packageId, planId } = body;
 
     let paymentMode = getPaymentMode();
     try {
@@ -88,14 +90,16 @@ export async function POST(req: NextRequest) {
       // Fallback to env-configured payment mode if site_settings is unavailable
     }
 
-    const effectivePaymentType: 'bank_transfer' | 'qris' | 'manual_transfer' =
+    const effectivePaymentType: 'bank_transfer' | 'qris' | 'manual_transfer' | 'duitku' =
       paymentMode === 'manual' || rawPaymentType === 'manual_transfer'
         ? 'manual_transfer'
-        : rawPaymentType;
+        : typeof duitkuMethod === 'string' && duitkuMethod.trim()
+          ? 'duitku'
+          : rawPaymentType;
 
     if (
       !effectivePaymentType ||
-      !['bank_transfer', 'qris', 'manual_transfer'].includes(effectivePaymentType) ||
+      !['bank_transfer', 'qris', 'manual_transfer', 'duitku'].includes(effectivePaymentType) ||
       (effectivePaymentType === 'bank_transfer' && !bank)
     ) {
       return NextResponse.json({ error: 'Invalid request: Missing paymentType or bank choice' }, { status: 400 });
@@ -337,6 +341,35 @@ export async function POST(req: NextRequest) {
       uniqueCode = generateUniqueTransferCode(basePricing.finalProductPrice, activeAmounts);
     }
 
+    let resolvedDuitkuCode =
+      typeof duitkuMethod === 'string' && duitkuMethod.trim()
+        ? duitkuMethod.trim().toUpperCase()
+        : effectivePaymentType !== 'manual_transfer'
+          ? resolveDuitkuPaymentMethod({
+              paymentType: effectivePaymentType === 'qris' ? 'qris' : 'bank_transfer',
+              bank,
+            })
+          : '';
+    let resolvedDuitkuName = '';
+    let overrideTransactionFee: number | undefined;
+
+    if (effectivePaymentType !== 'manual_transfer' && basePricing.finalProductPrice > 0) {
+      const { methods } = await fetchDuitkuPaymentMethods(basePricing.finalProductPrice);
+      const matched = methods.find(
+        (m) => m.paymentMethod.toUpperCase() === resolvedDuitkuCode
+      );
+      if (matched) {
+        resolvedDuitkuCode = matched.paymentMethod;
+        resolvedDuitkuName = matched.paymentName;
+        overrideTransactionFee = matched.totalFee;
+      } else {
+        overrideTransactionFee = computeDuitkuFallbackFee(
+          resolvedDuitkuCode,
+          basePricing.finalProductPrice
+        );
+      }
+    }
+
     const pricing = calculatePlanCheckoutPricing({
       basePrice: baseAmount,
       memberPrice: resolvedPlan?.member_price ?? null,
@@ -348,6 +381,7 @@ export async function POST(req: NextRequest) {
       voucher: validVoucher,
       paymentType: effectivePaymentType,
       uniqueCode,
+      overrideTransactionFee,
     });
 
     const transactionId = crypto.randomUUID();
@@ -356,9 +390,10 @@ export async function POST(req: NextRequest) {
         ? 'FREE_PROMO'
         : effectivePaymentType === 'manual_transfer'
           ? 'MANUAL_TRANSFER'
-          : effectivePaymentType === 'qris'
-            ? 'QRIS'
-            : (bank || 'bank_transfer').toUpperCase();
+          : resolvedDuitkuName ||
+            (effectivePaymentType === 'qris'
+              ? 'QRIS'
+              : (bank || resolvedDuitkuCode || 'DUITKU').toUpperCase());
 
     const baseDiscountDetail: Record<string, unknown> = {
       base_price: pricing.basePrice,
@@ -475,9 +510,17 @@ export async function POST(req: NextRequest) {
     }
 
     const methodCandidates =
-      paymentType === 'qris'
-        ? getDuitkuQrisCandidates()
-        : [resolveDuitkuPaymentMethod({ paymentType, bank })];
+      typeof duitkuMethod === 'string' && duitkuMethod.trim()
+        ? [resolvedDuitkuCode]
+        : paymentType === 'qris'
+          ? getDuitkuQrisCandidates()
+          : [
+              resolvedDuitkuCode ||
+                resolveDuitkuPaymentMethod({
+                  paymentType: 'bank_transfer',
+                  bank,
+                }),
+            ];
 
     const signature = createDuitkuInquirySignature({
       merchantCode: duitku.merchantCode,
@@ -504,7 +547,7 @@ export async function POST(req: NextRequest) {
     ];
     if (pricing.transactionFee > 0) {
       duitkuItems.push({
-        name: paymentType === 'qris' ? 'Biaya Layanan QRIS' : `Biaya Layanan VA ${(bank || '').toUpperCase()}`,
+        name: (resolvedDuitkuName ? `Biaya ${resolvedDuitkuName}` : paymentType === 'qris' ? 'Biaya Layanan QRIS' : `Biaya Layanan VA ${(bank || '').toUpperCase()}`).substring(0, 50),
         price: pricing.transactionFee,
         quantity: 1,
       });
