@@ -132,6 +132,14 @@ function formatJakartaDatetime(date = new Date()): string {
   return `${d.getUTCFullYear()}-${pad(d.getUTCMonth() + 1)}-${pad(d.getUTCDate())} ${pad(d.getUTCHours())}:${pad(d.getUTCMinutes())}:${pad(d.getUTCSeconds())}`;
 }
 
+export function getDuitkuExpiryMinutes(code: string, name = ''): number {
+  const category = categorizeDuitkuMethod(code, name);
+  if (category === 'qris' || category === 'ewallet' || category === 'card') {
+    return 60; // 1 hour for QRIS, E-Wallet, and Card
+  }
+  return 1440; // 24 hours for Virtual Account and Retail
+}
+
 export function computeDuitkuFallbackFee(code: string, amount: number): number {
   if (amount <= 0) return 0;
   const upper = code.toUpperCase();

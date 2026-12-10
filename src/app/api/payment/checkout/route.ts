@@ -10,12 +10,12 @@ import {
   type MembershipWithPlanPrograms,
 } from '@/lib/membership';
 import {
-  categorizeDuitkuMethod,
   computeDuitkuFallbackFee,
   createDuitkuInquirySignature,
   createDuitkuPopSignature,
   fetchDuitkuPaymentMethods,
   getDuitkuConfig,
+  getDuitkuExpiryMinutes,
   getDuitkuQrisCandidates,
   resolveDuitkuPaymentMethod,
 } from '@/lib/duitku';
@@ -591,11 +591,11 @@ export async function POST(req: NextRequest) {
           callbackUrl,
           returnUrl,
           signature,
-          // QRIS acquirers (NQ/SP) enforce <= 60 minutes validity; VA supports 24 hours (1440m)
+          // QRIS, E-Wallet, and Card enforce <= 60 minutes validity; VA & Retail support 24 hours (1440m)
           expiryPeriod:
-            paymentType === 'qris' || categorizeDuitkuMethod(candidateMethod, resolvedDuitkuName) === 'qris'
+            paymentType === 'qris'
               ? 60
-              : 1440,
+              : getDuitkuExpiryMinutes(candidateMethod, resolvedDuitkuName),
         };
 
         const duitkuResponse = await fetch(`${duitku.baseUrl}/v2/inquiry`, {
@@ -646,9 +646,9 @@ export async function POST(req: NextRequest) {
         callbackUrl,
         returnUrl,
         expiryPeriod:
-          paymentType === 'qris' || categorizeDuitkuMethod(usedPaymentMethod, resolvedDuitkuName) === 'qris'
+          paymentType === 'qris'
             ? 60
-            : 1440,
+            : getDuitkuExpiryMinutes(usedPaymentMethod, resolvedDuitkuName),
       };
 
       const popResponse = await fetch(`${duitku.popBaseUrl}/createInvoice`, {
@@ -697,11 +697,18 @@ export async function POST(req: NextRequest) {
       paymentDetail = duitkuData.vaNumber || duitkuData.paymentUrl || '';
     }
 
+    const finalExpiryMinutes =
+      paymentType === 'qris'
+        ? 60
+        : getDuitkuExpiryMinutes(usedPaymentMethod, resolvedDuitkuName);
+
     const updateFields: Record<string, unknown> = {
       payment_detail: paymentDetail,
       bank_name: bankNameStr,
       discount_detail: {
         ...baseDiscountDetail,
+        expiry_minutes: finalExpiryMinutes,
+        expires_at: new Date(Date.now() + finalExpiryMinutes * 60000).toISOString(),
         payment_url: duitkuData.paymentUrl || undefined,
         duitku_reference: duitkuData.reference || undefined,
       },

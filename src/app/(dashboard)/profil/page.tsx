@@ -55,6 +55,7 @@ import type {
 } from '@/types';
 import { useAuthStore } from '@/store/useAuthStore';
 import { getPaymentMode, MANUAL_MANDIRI_ACCOUNT } from '@/lib/manual-payment';
+import { getDuitkuExpiryMinutes } from '@/lib/duitku';
 import ManualPaymentCard from '@/components/ManualPaymentCard';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle, CardFooter } from '@/components/ui/card';
@@ -699,11 +700,29 @@ export default function ProfilePage() {
 
   const [timeLeft, setTimeLeft] = useState('');
 
+  const resolveTxExpiry = (tx: any) => {
+    if (!tx) return { expiresAtMs: Date.now() + 86400000, label: '24 Jam' };
+    const createdMs = new Date(tx.created_at).getTime();
+    if (tx.discount_detail?.expires_at) {
+      const expiresAtMs = new Date(tx.discount_detail.expires_at).getTime();
+      const mins = Number(tx.discount_detail?.expiry_minutes || Math.round((expiresAtMs - createdMs) / 60000));
+      const label = mins >= 60 && mins % 60 === 0 ? `${mins / 60} Jam` : `${mins} Menit`;
+      return { expiresAtMs, label };
+    }
+    if (tx.payment_method === 'MANUAL_TRANSFER') {
+      return { expiresAtMs: createdMs + 24 * 60 * 60 * 1000, label: '24 Jam' };
+    }
+    const mins = getDuitkuExpiryMinutes(tx.bank_name || '', tx.payment_method || '');
+    const label = mins >= 60 && mins % 60 === 0 ? `${mins / 60} Jam` : `${mins} Menit`;
+    return { expiresAtMs: createdMs + mins * 60 * 1000, label };
+  };
+
   useEffect(() => {
     if (!pendingTx) return;
 
     const calculateTimeLeft = () => {
-      const difference = new Date(pendingTx.created_at).getTime() + 24 * 60 * 60 * 1000 - Date.now();
+      const { expiresAtMs } = resolveTxExpiry(pendingTx);
+      const difference = expiresAtMs - Date.now();
       if (difference <= 0) {
         return 'Batas waktu pembayaran habis';
       }
@@ -1380,8 +1399,8 @@ export default function ProfilePage() {
                       </div>
                       <div className="bg-amber-500/5 border border-amber-500/20 rounded-xl p-4 flex flex-col sm:flex-row justify-between items-center gap-3">
                         <div className="space-y-1 text-center sm:text-left">
-                          <p className="text-xs font-semibold text-muted-foreground">Batas Waktu (24 Jam)</p>
-                          <p className="text-sm font-bold text-foreground">Bayar sebelum: {new Date(new Date(pendingTx.created_at).getTime() + 86400000).toLocaleString('id-ID', { day: 'numeric', month: 'long', year: 'numeric', hour: '2-digit', minute: '2-digit' })} WIB</p>
+                          <p className="text-xs font-semibold text-muted-foreground">Batas Waktu ({resolveTxExpiry(pendingTx).label})</p>
+                          <p className="text-sm font-bold text-foreground">Bayar sebelum: {new Date(resolveTxExpiry(pendingTx).expiresAtMs).toLocaleString('id-ID', { day: 'numeric', month: 'long', year: 'numeric', hour: '2-digit', minute: '2-digit' })} WIB</p>
                         </div>
                         <div className="bg-amber-500/10 border border-amber-500/30 rounded-lg px-4 py-2 text-center shrink-0">
                           <p className="text-[10px] font-bold text-amber-500 uppercase tracking-wider">Sisa Waktu</p>
@@ -1807,8 +1826,8 @@ export default function ProfilePage() {
                       </div>
                       <div className="bg-amber-500/5 border border-amber-500/20 rounded-xl p-4 flex flex-col sm:flex-row justify-between items-center gap-3">
                         <div className="space-y-1 text-center sm:text-left">
-                          <p className="text-xs font-semibold text-muted-foreground">Batas Waktu (24 Jam)</p>
-                          <p className="text-sm font-bold text-foreground">Bayar sebelum: {new Date(new Date(pendingTx.created_at).getTime() + 86400000).toLocaleString('id-ID', { day: 'numeric', month: 'long', year: 'numeric', hour: '2-digit', minute: '2-digit' })} WIB</p>
+                          <p className="text-xs font-semibold text-muted-foreground">Batas Waktu ({resolveTxExpiry(pendingTx).label})</p>
+                          <p className="text-sm font-bold text-foreground">Bayar sebelum: {new Date(resolveTxExpiry(pendingTx).expiresAtMs).toLocaleString('id-ID', { day: 'numeric', month: 'long', year: 'numeric', hour: '2-digit', minute: '2-digit' })} WIB</p>
                         </div>
                         <div className="bg-amber-500/10 border border-amber-500/30 rounded-lg px-4 py-2 text-center shrink-0">
                           <p className="text-[10px] font-bold text-amber-500 uppercase tracking-wider">Sisa Waktu</p>
