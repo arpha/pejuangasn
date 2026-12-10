@@ -24,6 +24,7 @@ import { supabase } from '@/lib/supabase';
 import { useAuthStore } from '@/store/useAuthStore';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
+import AdminMaintenanceCard from '@/components/AdminMaintenanceCard';
 
 export default function AdminDashboardPage() {
   const router = useRouter();
@@ -222,6 +223,9 @@ export default function AdminDashboardPage() {
           </p>
         </div>
       </div>
+
+      {/* Website Maintenance Control */}
+      <AdminMaintenanceCard />
 
       {/* Menu Grid (Small square boxes with icon & title) */}
       <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-4 gap-4">
