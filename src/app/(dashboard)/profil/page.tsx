@@ -1388,7 +1388,7 @@ export default function ProfilePage() {
                           <p className="text-lg font-black font-mono text-amber-500">{timeLeft}</p>
                         </div>
                       </div>
-                      {pendingTx.payment_method === 'QRIS' ? (
+                      {pendingTx.payment_method?.toUpperCase().includes('QRIS') || pendingTx.payment_detail?.startsWith('http') ? (
                         pendingTx.payment_detail && (pendingTx.payment_detail.includes('create-qr-code') || pendingTx.payment_detail.startsWith('data:image/') || pendingTx.payment_detail.includes('simulated-qr')) ? (
                           <div className="text-center space-y-4 max-w-sm mx-auto">
                             <p className="text-sm font-bold text-foreground">Pindai Kode QRIS:</p>
@@ -1815,7 +1815,7 @@ export default function ProfilePage() {
                           <p className="text-lg font-black font-mono text-amber-500">{timeLeft}</p>
                         </div>
                       </div>
-                      {pendingTx.payment_method === 'QRIS' ? (
+                      {pendingTx.payment_method?.toUpperCase().includes('QRIS') || pendingTx.payment_detail?.startsWith('http') ? (
                         pendingTx.payment_detail && (pendingTx.payment_detail.includes('create-qr-code') || pendingTx.payment_detail.startsWith('data:image/') || pendingTx.payment_detail.includes('simulated-qr')) ? (
                           <div className="text-center space-y-4 max-w-sm mx-auto">
                             <p className="text-sm font-bold text-foreground">Pindai Kode QRIS:</p>

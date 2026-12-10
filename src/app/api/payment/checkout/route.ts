@@ -10,6 +10,7 @@ import {
   type MembershipWithPlanPrograms,
 } from '@/lib/membership';
 import {
+  categorizeDuitkuMethod,
   computeDuitkuFallbackFee,
   createDuitkuInquirySignature,
   createDuitkuPopSignature,
@@ -591,7 +592,10 @@ export async function POST(req: NextRequest) {
           returnUrl,
           signature,
           // QRIS acquirers (NQ/SP) enforce <= 60 minutes validity; VA supports 24 hours (1440m)
-          expiryPeriod: paymentType === 'qris' ? 60 : 1440,
+          expiryPeriod:
+            paymentType === 'qris' || categorizeDuitkuMethod(candidateMethod, resolvedDuitkuName) === 'qris'
+              ? 60
+              : 1440,
         };
 
         const duitkuResponse = await fetch(`${duitku.baseUrl}/v2/inquiry`, {
@@ -641,7 +645,10 @@ export async function POST(req: NextRequest) {
         },
         callbackUrl,
         returnUrl,
-        expiryPeriod: paymentType === 'qris' ? 60 : 1440,
+        expiryPeriod:
+          paymentType === 'qris' || categorizeDuitkuMethod(usedPaymentMethod, resolvedDuitkuName) === 'qris'
+            ? 60
+            : 1440,
       };
 
       const popResponse = await fetch(`${duitku.popBaseUrl}/createInvoice`, {
@@ -684,14 +691,10 @@ export async function POST(req: NextRequest) {
 
     if (isDuitkuPop) {
       paymentDetail = duitkuData.paymentUrl || '';
-    } else if (paymentType === 'bank_transfer') {
+    } else if (duitkuData.qrString) {
+      paymentDetail = `https://api.qrserver.com/v1/create-qr-code/?size=280x280&data=${encodeURIComponent(duitkuData.qrString)}`;
+    } else {
       paymentDetail = duitkuData.vaNumber || duitkuData.paymentUrl || '';
-    } else if (paymentType === 'qris') {
-      if (duitkuData.qrString) {
-        paymentDetail = `https://api.qrserver.com/v1/create-qr-code/?size=280x280&data=${encodeURIComponent(duitkuData.qrString)}`;
-      } else {
-        paymentDetail = duitkuData.paymentUrl || '';
-      }
     }
 
     const updateFields: Record<string, unknown> = {
