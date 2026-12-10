@@ -56,6 +56,7 @@ import type {
 import { useAuthStore } from '@/store/useAuthStore';
 import { getPaymentMode, MANUAL_MANDIRI_ACCOUNT } from '@/lib/manual-payment';
 import { getDuitkuExpiryMinutes } from '@/lib/duitku';
+import { getDuitkuPaymentInstruction } from '@/lib/duitku-instructions';
 import ManualPaymentCard from '@/components/ManualPaymentCard';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle, CardFooter } from '@/components/ui/card';
@@ -282,6 +283,7 @@ export default function ProfilePage() {
     });
   }, [isManualPaymentMode]);
   const [selectedBank, setSelectedBank] = useState<'bca' | 'bni' | 'bri'>('bca');
+  const [instructionTabIdx, setInstructionTabIdx] = useState(0);
   const [selectedDuitkuCode, setSelectedDuitkuCode] = useState<string>('BC');
   const [duitkuCategoryFilter, setDuitkuCategoryFilter] = useState<
     'all' | 'va' | 'qris' | 'ewallet' | 'retail' | 'card' | 'other'
@@ -1407,56 +1409,105 @@ export default function ProfilePage() {
                           <p className="text-lg font-black font-mono text-amber-500">{timeLeft}</p>
                         </div>
                       </div>
-                      {pendingTx.payment_method?.toUpperCase().includes('QRIS') || pendingTx.payment_detail?.startsWith('http') ? (
-                        pendingTx.payment_detail && (pendingTx.payment_detail.includes('create-qr-code') || pendingTx.payment_detail.startsWith('data:image/') || pendingTx.payment_detail.includes('simulated-qr')) ? (
-                          <div className="text-center space-y-4 max-w-sm mx-auto">
-                            <p className="text-sm font-bold text-foreground">Pindai Kode QRIS:</p>
-                            <div className="bg-white p-4 rounded-2xl w-fit mx-auto border border-border shadow-sm"><img src={pendingTx.payment_detail} alt="QRIS" className="w-56 h-56 mx-auto object-contain" /></div>
-                            <p className="text-xs text-muted-foreground">Gunakan GoPay, OVO, Dana, LinkAja, ShopeePay atau Mobile Banking.</p>
-                          </div>
-                        ) : (
-                          <div className="text-center space-y-4 max-w-md mx-auto p-5 border border-indigo-500/20 bg-indigo-500/[0.03] rounded-2xl">
-                            <QrCode className="h-10 w-10 mx-auto text-indigo-600 dark:text-indigo-400" />
-                            <div className="space-y-1">
-                              <p className="text-sm font-bold text-foreground">Selesaikan Pembayaran di Halaman Duitku</p>
-                              <p className="text-xs text-muted-foreground">Klik tombol di bawah untuk membuka QRIS / kanal pembayaran resmi Duitku.</p>
+                      {(() => {
+                        const txInstruction = getDuitkuPaymentInstruction({
+                          methodCode: pendingTx.bank_name,
+                          methodName: pendingTx.payment_method,
+                          paymentDetail: pendingTx.payment_detail,
+                          amount: pendingTx.amount,
+                        });
+                        const activeTab =
+                          txInstruction.tabs[instructionTabIdx] || txInstruction.tabs[0];
+
+                        const instructionStepsJsx = (
+                          <div className="text-xs text-muted-foreground leading-relaxed space-y-2.5">
+                            <div className="flex flex-wrap items-center justify-between gap-2">
+                              <p className="font-bold text-foreground">
+                                Cara Pembayaran ({txInstruction.channelLabel}):
+                              </p>
+                              {txInstruction.tabs.length > 1 && (
+                                <div className="flex flex-wrap gap-1.5">
+                                  {txInstruction.tabs.map((tab, idx) => (
+                                    <button
+                                      key={tab.title}
+                                      type="button"
+                                      onClick={() => setInstructionTabIdx(idx)}
+                                      className={cn(
+                                        'px-2.5 py-1 rounded-lg text-[11px] font-bold border transition-all cursor-pointer',
+                                        (txInstruction.tabs[instructionTabIdx] ? instructionTabIdx : 0) === idx
+                                          ? 'bg-amber-500 text-slate-950 border-amber-500'
+                                          : 'bg-muted/20 text-muted-foreground border-border hover:text-foreground'
+                                      )}
+                                    >
+                                      {tab.title}
+                                    </button>
+                                  ))}
+                                </div>
+                              )}
                             </div>
-                            {(pendingTx.discount_detail?.payment_url || pendingTx.payment_detail) && (
-                              <a href={pendingTx.discount_detail?.payment_url || pendingTx.payment_detail} target="_blank" rel="noopener noreferrer" className="inline-block">
-                                <Button type="button" className="bg-indigo-600 hover:bg-indigo-700 text-white font-bold h-10 rounded-xl px-6">
-                                  Bayar Sekarang di Duitku
-                                </Button>
-                              </a>
-                            )}
-                          </div>
-                        )
-                      ) : (
-                        <div className="space-y-4 max-w-md mx-auto">
-                          <div className="p-4 border border-border rounded-xl space-y-3 bg-muted/10">
-                            <div className="flex items-center justify-between">
-                              <span className="text-xs font-bold text-muted-foreground uppercase">BANK TRANSFER</span>
-                              <span className="font-black text-sm uppercase text-indigo-600 dark:text-indigo-400 font-mono">{pendingTx.bank_name || pendingTx.payment_method}</span>
-                            </div>
-                            <div className="space-y-1">
-                              <p className="text-xs text-muted-foreground">Nomor Virtual Account (VA)</p>
-                              <div className="flex gap-2">
-                                <span className="w-full bg-muted border border-border rounded-lg h-10 px-3 py-2 text-sm font-bold font-mono tracking-wider text-foreground flex items-center select-all">{pendingTx.payment_detail || 'Memproses...'}</span>
-                                {pendingTx.payment_detail && (<Button onClick={() => { navigator.clipboard.writeText(pendingTx.payment_detail); toast.success('VA disalin!'); }} className="bg-indigo-600 hover:bg-indigo-700 text-white font-bold h-10 px-4">Salin</Button>)}
-                              </div>
-                            </div>
-                          </div>
-                          <div className="text-xs text-muted-foreground leading-relaxed space-y-2">
-                            <p className="font-bold text-foreground">Langkah transfer:</p>
                             <ol className="list-decimal list-inside space-y-1.5 pl-1">
-                              <li>Buka m-Banking atau ATM.</li>
-                              <li>Pilih <strong className="text-foreground">Transfer</strong> ke <strong className="text-foreground">Virtual Account</strong>.</li>
-                              <li>Masukkan nomor VA di atas.</li>
-                              <li>Periksa nominal <strong className="text-foreground">Rp {new Intl.NumberFormat('id-ID').format(pendingTx.amount)}</strong>.</li>
-                              <li>Selesaikan. Anda otomatis terdaftar di tryout.</li>
+                              {activeTab.steps.map((step, idx) => (
+                                <li key={idx}>{step}</li>
+                              ))}
+                              <li>Anda otomatis terdaftar di tryout setelah pembayaran terverifikasi.</li>
                             </ol>
                           </div>
-                        </div>
-                      )}
+                        );
+
+                        if (pendingTx.payment_method?.toUpperCase().includes('QRIS') || pendingTx.payment_detail?.startsWith('http')) {
+                          if (pendingTx.payment_detail && (pendingTx.payment_detail.includes('create-qr-code') || pendingTx.payment_detail.startsWith('data:image/') || pendingTx.payment_detail.includes('simulated-qr'))) {
+                            return (
+                              <div className="space-y-4 max-w-md mx-auto">
+                                <div className="text-center space-y-3">
+                                  <p className="text-sm font-bold text-foreground">Pindai Kode QRIS:</p>
+                                  <div className="bg-white p-4 rounded-2xl w-fit mx-auto border border-border shadow-sm">
+                                    <img src={pendingTx.payment_detail} alt="QRIS" className="w-56 h-56 mx-auto object-contain" />
+                                  </div>
+                                </div>
+                                {instructionStepsJsx}
+                              </div>
+                            );
+                          }
+                          return (
+                            <div className="space-y-4 max-w-md mx-auto">
+                              <div className="text-center space-y-4 p-5 border border-indigo-500/20 bg-indigo-500/[0.03] rounded-2xl">
+                                <QrCode className="h-10 w-10 mx-auto text-indigo-600 dark:text-indigo-400" />
+                                <div className="space-y-1">
+                                  <p className="text-sm font-bold text-foreground">Selesaikan Pembayaran ({txInstruction.channelLabel})</p>
+                                  <p className="text-xs text-muted-foreground">Klik tombol di bawah untuk membuka kanal pembayaran resmi Duitku.</p>
+                                </div>
+                                {(pendingTx.discount_detail?.payment_url || pendingTx.payment_detail) && (
+                                  <a href={pendingTx.discount_detail?.payment_url || pendingTx.payment_detail} target="_blank" rel="noopener noreferrer" className="inline-block">
+                                    <Button type="button" className="bg-indigo-600 hover:bg-indigo-700 text-white font-bold h-10 rounded-xl px-6">
+                                      Bayar Sekarang di Duitku
+                                    </Button>
+                                  </a>
+                                )}
+                              </div>
+                              {instructionStepsJsx}
+                            </div>
+                          );
+                        }
+
+                        return (
+                          <div className="space-y-4 max-w-md mx-auto">
+                            <div className="p-4 border border-border rounded-xl space-y-3 bg-muted/10">
+                              <div className="flex items-center justify-between gap-2">
+                                <span className="text-xs font-bold text-muted-foreground uppercase">{txInstruction.channelLabel}</span>
+                                <span className="font-black text-sm uppercase text-indigo-600 dark:text-indigo-400 font-mono">{txInstruction.codeLabel}</span>
+                              </div>
+                              <div className="space-y-1">
+                                <p className="text-xs text-muted-foreground">{txInstruction.detailLabel}</p>
+                                <div className="flex gap-2">
+                                  <span className="w-full bg-muted border border-border rounded-lg h-10 px-3 py-2 text-sm font-bold font-mono tracking-wider text-foreground flex items-center select-all">{pendingTx.payment_detail || 'Memproses...'}</span>
+                                  {pendingTx.payment_detail && (<Button onClick={() => { navigator.clipboard.writeText(pendingTx.payment_detail); toast.success('Nomor/kode disalin!'); }} className="bg-indigo-600 hover:bg-indigo-700 text-white font-bold h-10 px-4">Salin</Button>)}
+                                </div>
+                              </div>
+                            </div>
+                            {instructionStepsJsx}
+                          </div>
+                        );
+                      })()}
                       <div className="pt-4 border-t border-border flex flex-col sm:flex-row justify-end items-center gap-3">
                         {pendingTx.discount_detail?.payment_url && (
                           <a href={pendingTx.discount_detail.payment_url} target="_blank" rel="noopener noreferrer" className="w-full sm:w-auto">
@@ -1834,56 +1885,105 @@ export default function ProfilePage() {
                           <p className="text-lg font-black font-mono text-amber-500">{timeLeft}</p>
                         </div>
                       </div>
-                      {pendingTx.payment_method?.toUpperCase().includes('QRIS') || pendingTx.payment_detail?.startsWith('http') ? (
-                        pendingTx.payment_detail && (pendingTx.payment_detail.includes('create-qr-code') || pendingTx.payment_detail.startsWith('data:image/') || pendingTx.payment_detail.includes('simulated-qr')) ? (
-                          <div className="text-center space-y-4 max-w-sm mx-auto">
-                            <p className="text-sm font-bold text-foreground">Pindai Kode QRIS:</p>
-                            <div className="bg-white p-4 rounded-2xl w-fit mx-auto border border-border shadow-sm"><img src={pendingTx.payment_detail} alt="QRIS" className="w-56 h-56 mx-auto object-contain" /></div>
-                            <p className="text-xs text-muted-foreground">Gunakan GoPay, OVO, Dana, LinkAja, ShopeePay atau Mobile Banking.</p>
-                          </div>
-                        ) : (
-                          <div className="text-center space-y-4 max-w-md mx-auto p-5 border border-indigo-500/20 bg-indigo-500/[0.03] rounded-2xl">
-                            <QrCode className="h-10 w-10 mx-auto text-indigo-600 dark:text-indigo-400" />
-                            <div className="space-y-1">
-                              <p className="text-sm font-bold text-foreground">Selesaikan Pembayaran di Halaman Duitku</p>
-                              <p className="text-xs text-muted-foreground">Klik tombol di bawah untuk membuka QRIS / kanal pembayaran resmi Duitku.</p>
+                      {(() => {
+                        const txInstruction = getDuitkuPaymentInstruction({
+                          methodCode: pendingTx.bank_name,
+                          methodName: pendingTx.payment_method,
+                          paymentDetail: pendingTx.payment_detail,
+                          amount: pendingTx.amount,
+                        });
+                        const activeTab =
+                          txInstruction.tabs[instructionTabIdx] || txInstruction.tabs[0];
+
+                        const instructionStepsJsx = (
+                          <div className="text-xs text-muted-foreground leading-relaxed space-y-2.5">
+                            <div className="flex flex-wrap items-center justify-between gap-2">
+                              <p className="font-bold text-foreground">
+                                Cara Pembayaran ({txInstruction.channelLabel}):
+                              </p>
+                              {txInstruction.tabs.length > 1 && (
+                                <div className="flex flex-wrap gap-1.5">
+                                  {txInstruction.tabs.map((tab, idx) => (
+                                    <button
+                                      key={tab.title}
+                                      type="button"
+                                      onClick={() => setInstructionTabIdx(idx)}
+                                      className={cn(
+                                        'px-2.5 py-1 rounded-lg text-[11px] font-bold border transition-all cursor-pointer',
+                                        (txInstruction.tabs[instructionTabIdx] ? instructionTabIdx : 0) === idx
+                                          ? 'bg-amber-500 text-slate-950 border-amber-500'
+                                          : 'bg-muted/20 text-muted-foreground border-border hover:text-foreground'
+                                      )}
+                                    >
+                                      {tab.title}
+                                    </button>
+                                  ))}
+                                </div>
+                              )}
                             </div>
-                            {(pendingTx.discount_detail?.payment_url || pendingTx.payment_detail) && (
-                              <a href={pendingTx.discount_detail?.payment_url || pendingTx.payment_detail} target="_blank" rel="noopener noreferrer" className="inline-block">
-                                <Button type="button" className="bg-indigo-600 hover:bg-indigo-700 text-white font-bold h-10 rounded-xl px-6">
-                                  Bayar Sekarang di Duitku
-                                </Button>
-                              </a>
-                            )}
-                          </div>
-                        )
-                      ) : (
-                        <div className="space-y-4 max-w-md mx-auto">
-                          <div className="p-4 border border-border rounded-xl space-y-3 bg-muted/10">
-                            <div className="flex items-center justify-between">
-                              <span className="text-xs font-bold text-muted-foreground uppercase">BANK TRANSFER</span>
-                              <span className="font-black text-sm uppercase text-indigo-600 dark:text-indigo-400 font-mono">{pendingTx.bank_name || pendingTx.payment_method}</span>
-                            </div>
-                            <div className="space-y-1">
-                              <p className="text-xs text-muted-foreground">Nomor Virtual Account (VA)</p>
-                              <div className="flex gap-2">
-                                <span className="w-full bg-muted border border-border rounded-lg h-10 px-3 py-2 text-sm font-bold font-mono tracking-wider text-foreground flex items-center select-all">{pendingTx.payment_detail || 'Memproses...'}</span>
-                                {pendingTx.payment_detail && (<Button onClick={() => { navigator.clipboard.writeText(pendingTx.payment_detail); toast.success('VA disalin!'); }} className="bg-indigo-600 hover:bg-indigo-700 text-white font-bold h-10 px-4">Salin</Button>)}
-                              </div>
-                            </div>
-                          </div>
-                          <div className="text-xs text-muted-foreground leading-relaxed space-y-2">
-                            <p className="font-bold text-foreground">Langkah transfer:</p>
                             <ol className="list-decimal list-inside space-y-1.5 pl-1">
-                              <li>Buka m-Banking atau ATM.</li>
-                              <li>Pilih <strong className="text-foreground">Transfer</strong> ke <strong className="text-foreground">Virtual Account</strong>.</li>
-                              <li>Masukkan nomor VA di atas.</li>
-                              <li>Periksa nominal <strong className="text-foreground">Rp {new Intl.NumberFormat('id-ID').format(pendingTx.amount)}</strong>.</li>
-                              <li>Selesaikan. Paket keanggotaan akan otomatis aktif.</li>
+                              {activeTab.steps.map((step, idx) => (
+                                <li key={idx}>{step}</li>
+                              ))}
+                              <li>Paket keanggotaan akan otomatis aktif setelah pembayaran terverifikasi.</li>
                             </ol>
                           </div>
-                        </div>
-                      )}
+                        );
+
+                        if (pendingTx.payment_method?.toUpperCase().includes('QRIS') || pendingTx.payment_detail?.startsWith('http')) {
+                          if (pendingTx.payment_detail && (pendingTx.payment_detail.includes('create-qr-code') || pendingTx.payment_detail.startsWith('data:image/') || pendingTx.payment_detail.includes('simulated-qr'))) {
+                            return (
+                              <div className="space-y-4 max-w-md mx-auto">
+                                <div className="text-center space-y-3">
+                                  <p className="text-sm font-bold text-foreground">Pindai Kode QRIS:</p>
+                                  <div className="bg-white p-4 rounded-2xl w-fit mx-auto border border-border shadow-sm">
+                                    <img src={pendingTx.payment_detail} alt="QRIS" className="w-56 h-56 mx-auto object-contain" />
+                                  </div>
+                                </div>
+                                {instructionStepsJsx}
+                              </div>
+                            );
+                          }
+                          return (
+                            <div className="space-y-4 max-w-md mx-auto">
+                              <div className="text-center space-y-4 p-5 border border-indigo-500/20 bg-indigo-500/[0.03] rounded-2xl">
+                                <QrCode className="h-10 w-10 mx-auto text-indigo-600 dark:text-indigo-400" />
+                                <div className="space-y-1">
+                                  <p className="text-sm font-bold text-foreground">Selesaikan Pembayaran ({txInstruction.channelLabel})</p>
+                                  <p className="text-xs text-muted-foreground">Klik tombol di bawah untuk membuka kanal pembayaran resmi Duitku.</p>
+                                </div>
+                                {(pendingTx.discount_detail?.payment_url || pendingTx.payment_detail) && (
+                                  <a href={pendingTx.discount_detail?.payment_url || pendingTx.payment_detail} target="_blank" rel="noopener noreferrer" className="inline-block">
+                                    <Button type="button" className="bg-indigo-600 hover:bg-indigo-700 text-white font-bold h-10 rounded-xl px-6">
+                                      Bayar Sekarang di Duitku
+                                    </Button>
+                                  </a>
+                                )}
+                              </div>
+                              {instructionStepsJsx}
+                            </div>
+                          );
+                        }
+
+                        return (
+                          <div className="space-y-4 max-w-md mx-auto">
+                            <div className="p-4 border border-border rounded-xl space-y-3 bg-muted/10">
+                              <div className="flex items-center justify-between gap-2">
+                                <span className="text-xs font-bold text-muted-foreground uppercase">{txInstruction.channelLabel}</span>
+                                <span className="font-black text-sm uppercase text-indigo-600 dark:text-indigo-400 font-mono">{txInstruction.codeLabel}</span>
+                              </div>
+                              <div className="space-y-1">
+                                <p className="text-xs text-muted-foreground">{txInstruction.detailLabel}</p>
+                                <div className="flex gap-2">
+                                  <span className="w-full bg-muted border border-border rounded-lg h-10 px-3 py-2 text-sm font-bold font-mono tracking-wider text-foreground flex items-center select-all">{pendingTx.payment_detail || 'Memproses...'}</span>
+                                  {pendingTx.payment_detail && (<Button onClick={() => { navigator.clipboard.writeText(pendingTx.payment_detail); toast.success('Nomor/kode disalin!'); }} className="bg-indigo-600 hover:bg-indigo-700 text-white font-bold h-10 px-4">Salin</Button>)}
+                                </div>
+                              </div>
+                            </div>
+                            {instructionStepsJsx}
+                          </div>
+                        );
+                      })()}
                       <div className="pt-4 border-t border-border flex flex-col sm:flex-row justify-end items-center gap-3">
                         {pendingTx.discount_detail?.payment_url && (
                           <a href={pendingTx.discount_detail.payment_url} target="_blank" rel="noopener noreferrer" className="w-full sm:w-auto">
