@@ -5,7 +5,7 @@ import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { useForm } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
-import { GraduationCap, ArrowLeft, Loader2, User, Mail, Phone, Lock, Ticket } from 'lucide-react';
+import { GraduationCap, ArrowLeft, Loader2, User, Mail, Phone, Lock, Ticket, Clock, ShieldAlert } from 'lucide-react';
 import { toast } from 'sonner';
 
 import { Button } from '@/components/ui/button';
@@ -16,6 +16,8 @@ import { registerSchema, RegisterInput } from '@/lib/validations';
 import { supabase } from '@/lib/supabase';
 import { generateSessionToken, useAuthStore } from '@/store/useAuthStore';
 import { LogoIcon } from '@/components/logo';
+
+const IS_REGISTRATION_DISABLED = true;
 
 export default function RegisterPage() {
   const router = useRouter();
@@ -32,6 +34,10 @@ export default function RegisterPage() {
   });
 
   const onSubmit = async (data: RegisterInput) => {
+    if (IS_REGISTRATION_DISABLED) {
+      toast.info('Pendaftaran akun baru sedang ditutup sementara selama proses verifikasi pembayaran (3–5 hari).');
+      return;
+    }
     setIsSubmitting(true);
     try {
       // 1. Sign up user on Supabase Auth
@@ -135,10 +141,52 @@ export default function RegisterPage() {
         <CardHeader className="space-y-4 text-center p-6 sm:p-8">
           <LogoIcon size={56} disableDarkInvert={true} className="mx-auto" />
           <div className="space-y-1">
-            <CardTitle className="text-2xl font-black tracking-tight text-gray-900 dark:text-white">Daftar KelasKuy</CardTitle>
-            <CardDescription className="text-gray-500 dark:text-slate-400 text-sm">Mulai langkah sukses Anda menjadi ASN hari ini</CardDescription>
+            <CardTitle className="text-2xl font-black tracking-tight text-gray-900 dark:text-white">
+              {IS_REGISTRATION_DISABLED ? 'Pendaftaran Ditutup Sementara' : 'Daftar KelasKuy'}
+            </CardTitle>
+            <CardDescription className="text-gray-500 dark:text-slate-400 text-sm">
+              {IS_REGISTRATION_DISABLED
+                ? 'Pembuatan akun baru sedang dinonaktifkan sementara'
+                : 'Mulai langkah sukses Anda menjadi ASN hari ini'}
+            </CardDescription>
           </div>
         </CardHeader>
+        {IS_REGISTRATION_DISABLED ? (
+          <CardContent className="px-6 sm:px-8 pb-8 pt-0">
+            <div className="rounded-2xl border border-amber-500/30 bg-amber-500/10 p-6 text-center space-y-4">
+              <div className="mx-auto h-12 w-12 rounded-2xl bg-amber-500/20 text-amber-500 flex items-center justify-center">
+                <ShieldAlert className="h-6 w-6" />
+              </div>
+              <div className="space-y-2">
+                <p className="text-sm sm:text-base font-bold text-foreground">
+                  Sistem Pembayaran Sedang Dalam Proses Verifikasi
+                </p>
+                <p className="text-xs sm:text-sm text-muted-foreground leading-relaxed">
+                  Mohon maaf, pendaftaran akun baru di KelasKuy untuk sementara kami nonaktifkan karena sedang dilakukan proses verifikasi akun Payment Gateway.
+                </p>
+              </div>
+              <div className="inline-flex items-center gap-2 px-4 py-2 rounded-xl bg-background/80 border border-border text-xs sm:text-sm font-bold text-amber-600 dark:text-amber-400">
+                <Clock className="h-4 w-4 shrink-0" />
+                <span>Estimasi proses verifikasi memakan waktu 3–5 hari</span>
+              </div>
+              <p className="text-xs text-muted-foreground">
+                Sudah memiliki akun? Anda tetap dapat masuk menggunakan akun yang sudah terdaftar.
+              </p>
+              <div className="pt-2 flex flex-col sm:flex-row gap-3 justify-center">
+                <Link href="/login">
+                  <Button className="w-full sm:w-auto font-bold px-6 rounded-xl">
+                    Masuk ke Akun
+                  </Button>
+                </Link>
+                <Link href="/">
+                  <Button variant="outline" className="w-full sm:w-auto font-bold px-6 rounded-xl">
+                    Kembali ke Beranda
+                  </Button>
+                </Link>
+              </div>
+            </div>
+          </CardContent>
+        ) : (
         <form onSubmit={handleSubmit(onSubmit)}>
           <CardContent className="space-y-5 px-6 sm:px-8 pb-8 pt-0">
             <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
@@ -299,6 +347,7 @@ export default function RegisterPage() {
             </p>
           </CardFooter>
         </form>
+        )}
       </Card>
     </div>
   );
