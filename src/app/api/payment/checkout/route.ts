@@ -75,7 +75,7 @@ export async function POST(req: NextRequest) {
     });
 
     // Clean up any stale expired PENDING transactions for this user before creating a new invoice
-    await expireStalePendingTransactions(supabaseAdmin, user.id);
+    await expireStalePendingTransactions(supabaseAdmin, user.id, supabase);
 
     // 3. Parse payment choices from request body & resolve admin-configured payment mode
     const body = await req.json().catch(() => ({}));

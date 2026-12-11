@@ -24,6 +24,7 @@ export async function authenticateRequestUser(req: NextRequest): Promise<{
   user: User | null;
   role: string | null;
   supabaseAdmin: SupabaseClient;
+  supabaseUserClient: SupabaseClient | null;
   error: string | null;
   status: number;
 }> {
@@ -35,6 +36,7 @@ export async function authenticateRequestUser(req: NextRequest): Promise<{
       user: null,
       role: null,
       supabaseAdmin,
+      supabaseUserClient: null,
       error: 'Unauthorized: Missing authorization header',
       status: 401,
     };
@@ -59,6 +61,7 @@ export async function authenticateRequestUser(req: NextRequest): Promise<{
       user: null,
       role: null,
       supabaseAdmin,
+      supabaseUserClient: null,
       error: 'Unauthorized: Invalid token',
       status: 401,
     };
@@ -74,6 +77,7 @@ export async function authenticateRequestUser(req: NextRequest): Promise<{
     user,
     role: profile?.role || 'user',
     supabaseAdmin,
+    supabaseUserClient,
     error: null,
     status: 200,
   };

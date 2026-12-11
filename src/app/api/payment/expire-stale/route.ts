@@ -9,7 +9,11 @@ export async function POST(req: NextRequest) {
       return NextResponse.json({ error: auth.error }, { status: auth.status });
     }
 
-    const expiredCount = await expireStalePendingTransactions(auth.supabaseAdmin, auth.user.id);
+    const expiredCount = await expireStalePendingTransactions(
+      auth.supabaseAdmin,
+      auth.user.id,
+      auth.supabaseUserClient
+    );
     return NextResponse.json({ expiredCount });
   } catch (err) {
     const error = err as Error;

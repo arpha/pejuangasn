@@ -50,9 +50,13 @@ export function resolveTransactionExpiry(
 
 export async function expireStalePendingTransactions(
   supabaseAdmin: SupabaseClient,
-  userId: string
+  userId: string,
+  supabaseFallback?: SupabaseClient | null
 ): Promise<number> {
-  const { data: pendingRows, error } = await supabaseAdmin
+  const hasServiceRole = Boolean(process.env.SUPABASE_SERVICE_ROLE_KEY);
+  const client = hasServiceRole ? supabaseAdmin : supabaseFallback || supabaseAdmin;
+
+  const { data: pendingRows, error } = await client
     .from('transactions')
     .select('id, status, created_at, payment_method, bank_name, discount_detail')
     .eq('user_id', userId)
@@ -76,17 +80,31 @@ export async function expireStalePendingTransactions(
       expired_at: nowIso,
     };
 
-    const { error: updateErr } = await supabaseAdmin
+    const { data: updatedRows, error: updateErr } = await client
       .from('transactions')
       .update({
         status: 'FAILED',
         discount_detail: updatedDetail,
       })
       .eq('id', row.id)
-      .eq('status', 'PENDING');
+      .eq('status', 'PENDING')
+      .select('id');
 
-    if (!updateErr) {
+    if (!updateErr && updatedRows && updatedRows.length > 0) {
       expiredCount += 1;
+    } else if (supabaseFallback && client !== supabaseFallback) {
+      const { data: fallbackRows, error: fallbackErr } = await supabaseFallback
+        .from('transactions')
+        .update({
+          status: 'FAILED',
+          discount_detail: updatedDetail,
+        })
+        .eq('id', row.id)
+        .eq('status', 'PENDING')
+        .select('id');
+      if (!fallbackErr && fallbackRows && fallbackRows.length > 0) {
+        expiredCount += 1;
+      }
     }
   }
 

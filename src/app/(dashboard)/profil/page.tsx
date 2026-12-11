@@ -283,6 +283,7 @@ export default function ProfilePage() {
     });
   }, [isManualPaymentMode]);
   const [selectedBank, setSelectedBank] = useState<'bca' | 'bni' | 'bri'>('bca');
+  const [dismissedExpiredIds, setDismissedExpiredIds] = useState<string[]>([]);
   const [instructionTabIdx, setInstructionTabIdx] = useState(0);
   const [selectedDuitkuCode, setSelectedDuitkuCode] = useState<string>('BC');
   const [duitkuCategoryFilter, setDuitkuCategoryFilter] = useState<
@@ -696,6 +697,7 @@ export default function ProfilePage() {
 
   const pendingTx = transactions.find((tx: any) => {
     if (tx.status !== 'PENDING' && tx.status !== 'WAITING_CONFIRMATION') return false;
+    if (dismissedExpiredIds.includes(tx.id)) return false;
     if (checkoutPackageId) {
       return tx.package_id === checkoutPackageId;
     }
@@ -733,6 +735,9 @@ export default function ProfilePage() {
       });
       if (!res.ok) {
         throw new Error('Gagal menutup tagihan kedaluwarsa');
+      }
+      if (pendingTx?.id) {
+        setDismissedExpiredIds((prev) => [...prev, pendingTx.id]);
       }
       await refetchTransactions();
       toast.success('Tagihan kedaluwarsa ditutup. Silakan buat tagihan baru.', { id: toastId });
@@ -1343,12 +1348,14 @@ export default function ProfilePage() {
                                   ? 'bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 border-emerald-500/20'
                                   : tx.status === 'WAITING_CONFIRMATION'
                                   ? 'bg-sky-500/10 text-sky-600 dark:text-sky-400 border-sky-500/20'
-                                  : tx.status === 'PENDING'
+                                  : tx.status === 'PENDING' && !resolveTransactionExpiry(tx).isExpired
                                   ? 'bg-amber-500/10 text-amber-600 dark:text-amber-400 border-amber-500/20'
                                   : 'bg-rose-500/10 text-rose-600 dark:text-rose-400 border-rose-500/20'
                               }`}>
                                 {tx.status === 'WAITING_CONFIRMATION'
                                   ? 'MENUNGGU VERIFIKASI'
+                                  : tx.status === 'PENDING' && resolveTransactionExpiry(tx).isExpired
+                                  ? 'KEDALUWARSA'
                                   : tx.status === 'PENDING'
                                   ? 'BELUM BAYAR'
                                   : tx.status === 'FAILED' && tx.discount_detail?.expired_reason === 'PAYMENT_TIMEOUT'
