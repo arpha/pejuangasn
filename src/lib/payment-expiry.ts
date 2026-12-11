@@ -52,9 +52,10 @@ export async function expireStalePendingTransactions(
   supabaseAdmin: SupabaseClient,
   userId: string,
   supabaseFallback?: SupabaseClient | null
-): Promise<number> {
+): Promise<{ expiredCount: number; errors: string[] }> {
   const hasServiceRole = Boolean(process.env.SUPABASE_SERVICE_ROLE_KEY);
   const client = hasServiceRole ? supabaseAdmin : supabaseFallback || supabaseAdmin;
+  const errors: string[] = [];
 
   const { data: pendingRows, error } = await client
     .from('transactions')
@@ -62,8 +63,13 @@ export async function expireStalePendingTransactions(
     .eq('user_id', userId)
     .eq('status', 'PENDING');
 
-  if (error || !pendingRows || pendingRows.length === 0) {
-    return 0;
+  if (error) {
+    errors.push(error.message);
+    return { expiredCount: 0, errors };
+  }
+
+  if (!pendingRows || pendingRows.length === 0) {
+    return { expiredCount: 0, errors };
   }
 
   const nowIso = new Date().toISOString();
@@ -92,21 +98,26 @@ export async function expireStalePendingTransactions(
 
     if (!updateErr && updatedRows && updatedRows.length > 0) {
       expiredCount += 1;
-    } else if (supabaseFallback && client !== supabaseFallback) {
-      const { data: fallbackRows, error: fallbackErr } = await supabaseFallback
-        .from('transactions')
-        .update({
-          status: 'FAILED',
-          discount_detail: updatedDetail,
-        })
-        .eq('id', row.id)
-        .eq('status', 'PENDING')
-        .select('id');
-      if (!fallbackErr && fallbackRows && fallbackRows.length > 0) {
-        expiredCount += 1;
+    } else {
+      if (updateErr) errors.push(updateErr.message);
+      if (supabaseFallback && client !== supabaseFallback) {
+        const { data: fallbackRows, error: fallbackErr } = await supabaseFallback
+          .from('transactions')
+          .update({
+            status: 'FAILED',
+            discount_detail: updatedDetail,
+          })
+          .eq('id', row.id)
+          .eq('status', 'PENDING')
+          .select('id');
+        if (!fallbackErr && fallbackRows && fallbackRows.length > 0) {
+          expiredCount += 1;
+        } else if (fallbackErr) {
+          errors.push(fallbackErr.message);
+        }
       }
     }
   }
 
-  return expiredCount;
+  return { expiredCount, errors };
 }

@@ -283,7 +283,15 @@ export default function ProfilePage() {
     });
   }, [isManualPaymentMode]);
   const [selectedBank, setSelectedBank] = useState<'bca' | 'bni' | 'bri'>('bca');
-  const [dismissedExpiredIds, setDismissedExpiredIds] = useState<string[]>([]);
+  const [dismissedExpiredIds, setDismissedExpiredIds] = useState<string[]>(() => {
+    if (typeof window === 'undefined') return [];
+    try {
+      const raw = localStorage.getItem('kawanasn-dismissed-expired-tx');
+      return raw ? JSON.parse(raw) : [];
+    } catch {
+      return [];
+    }
+  });
   const [instructionTabIdx, setInstructionTabIdx] = useState(0);
   const [selectedDuitkuCode, setSelectedDuitkuCode] = useState<string>('BC');
   const [duitkuCategoryFilter, setDuitkuCategoryFilter] = useState<
@@ -737,7 +745,15 @@ export default function ProfilePage() {
         throw new Error('Gagal menutup tagihan kedaluwarsa');
       }
       if (pendingTx?.id) {
-        setDismissedExpiredIds((prev) => [...prev, pendingTx.id]);
+        setDismissedExpiredIds((prev) => {
+          const next = Array.from(new Set([...prev, pendingTx.id]));
+          try {
+            localStorage.setItem('kawanasn-dismissed-expired-tx', JSON.stringify(next));
+          } catch {
+            // Ignore localStorage quota errors
+          }
+          return next;
+        });
       }
       await refetchTransactions();
       toast.success('Tagihan kedaluwarsa ditutup. Silakan buat tagihan baru.', { id: toastId });
