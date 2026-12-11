@@ -608,6 +608,11 @@ export default function ProfilePage() {
       const data = await response.json();
 
       if (!response.ok) {
+        if (response.status === 404) {
+          await refetchTransactions();
+          toast.success('Tagihan sudah ditutup.', { id: toastId });
+          return;
+        }
         throw new Error(data.error || 'Gagal membatalkan pembayaran');
       }
 
@@ -1602,9 +1607,11 @@ export default function ProfilePage() {
                         {activePaymentMode === 'simulation' && (
                           <Button onClick={() => handleSimulatePaymentSuccess(pendingTx.id)} className="w-full sm:w-auto bg-emerald-600 hover:bg-emerald-700 text-white font-bold h-10 rounded-xl px-6">Simulasi Bayar Sukses</Button>
                         )}
-                        <Button onClick={() => handleCancelPayment(pendingTx.id)} disabled={isCancellingCheckout} variant="outline" className="w-full sm:w-auto border-rose-500/30 text-rose-500 hover:bg-rose-500/5 font-bold h-10 rounded-xl px-6">
-                          {isCancellingCheckout ? (<><Loader2 className="h-4 w-4 animate-spin mr-2" /> Membatalkan...</>) : 'Batalkan Tagihan'}
-                        </Button>
+                        {!isPendingTxExpired && (
+                          <Button onClick={() => handleCancelPayment(pendingTx.id)} disabled={isCancellingCheckout} variant="outline" className="w-full sm:w-auto border-rose-500/30 text-rose-500 hover:bg-rose-500/5 font-bold h-10 rounded-xl px-6">
+                            {isCancellingCheckout ? (<><Loader2 className="h-4 w-4 animate-spin mr-2" /> Membatalkan...</>) : 'Batalkan Tagihan'}
+                          </Button>
+                        )}
                       </div>
                     </CardContent>
                   </Card>
@@ -2111,9 +2118,11 @@ export default function ProfilePage() {
                         {activePaymentMode === 'simulation' && (
                           <Button onClick={() => handleSimulatePaymentSuccess(pendingTx.id)} className="w-full sm:w-auto bg-emerald-600 hover:bg-emerald-700 text-white font-bold h-10 rounded-xl px-6">Simulasi Bayar Sukses</Button>
                         )}
-                        <Button onClick={() => handleCancelPayment(pendingTx.id)} disabled={isCancellingCheckout} variant="outline" className="w-full sm:w-auto border-rose-500/30 text-rose-500 hover:bg-rose-500/5 font-bold h-10 rounded-xl px-6">
-                          {isCancellingCheckout ? (<><Loader2 className="h-4 w-4 animate-spin mr-2" /> Membatalkan...</>) : 'Batalkan Tagihan'}
-                        </Button>
+                        {!isPendingTxExpired && (
+                          <Button onClick={() => handleCancelPayment(pendingTx.id)} disabled={isCancellingCheckout} variant="outline" className="w-full sm:w-auto border-rose-500/30 text-rose-500 hover:bg-rose-500/5 font-bold h-10 rounded-xl px-6">
+                            {isCancellingCheckout ? (<><Loader2 className="h-4 w-4 animate-spin mr-2" /> Membatalkan...</>) : 'Batalkan Tagihan'}
+                          </Button>
+                        )}
                       </div>
                     </CardContent>
                   </Card>
