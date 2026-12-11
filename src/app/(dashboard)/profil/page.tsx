@@ -55,8 +55,8 @@ import type {
 } from '@/types';
 import { useAuthStore } from '@/store/useAuthStore';
 import { getPaymentMode, MANUAL_MANDIRI_ACCOUNT } from '@/lib/manual-payment';
-import { getDuitkuExpiryMinutes } from '@/lib/duitku';
 import { getDuitkuPaymentInstruction } from '@/lib/duitku-instructions';
+import { resolveTransactionExpiry } from '@/lib/payment-expiry';
 import ManualPaymentCard from '@/components/ManualPaymentCard';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle, CardFooter } from '@/components/ui/card';
@@ -702,22 +702,70 @@ export default function ProfilePage() {
 
   const [timeLeft, setTimeLeft] = useState('');
 
-  const resolveTxExpiry = (tx: any) => {
-    if (!tx) return { expiresAtMs: Date.now() + 86400000, label: '24 Jam' };
-    const createdMs = new Date(tx.created_at).getTime();
-    if (tx.discount_detail?.expires_at) {
-      const expiresAtMs = new Date(tx.discount_detail.expires_at).getTime();
-      const mins = Number(tx.discount_detail?.expiry_minutes || Math.round((expiresAtMs - createdMs) / 60000));
-      const label = mins >= 60 && mins % 60 === 0 ? `${mins / 60} Jam` : `${mins} Menit`;
-      return { expiresAtMs, label };
+  const resolveTxExpiry = (tx: any) => resolveTransactionExpiry(tx);
+
+  const isPendingTxExpired = Boolean(
+    pendingTx &&
+      pendingTx.status === 'PENDING' &&
+      (timeLeft === 'Batas waktu pembayaran habis' || resolveTxExpiry(pendingTx).isExpired)
+  );
+
+  const handleExpireAndRetry = async () => {
+    const toastId = toast.loading('Menutup tagihan kedaluwarsa...');
+    setIsCancellingCheckout(true);
+    try {
+      const { data: { session } } = await supabase.auth.getSession();
+      if (!session) {
+        toast.error('Sesi aktif tidak ditemukan. Harap login kembali.', { id: toastId });
+        return;
+      }
+
+      const res = await fetch('/api/payment/expire-stale', {
+        method: 'POST',
+        headers: {
+          Authorization: `Bearer ${session.access_token}`,
+        },
+      });
+      if (!res.ok) {
+        throw new Error('Gagal menutup tagihan kedaluwarsa');
+      }
+      await refetchTransactions();
+      toast.success('Tagihan kedaluwarsa ditutup. Silakan buat tagihan baru.', { id: toastId });
+    } catch (err: any) {
+      toast.error(err.message || 'Gagal memproses tagihan kedaluwarsa', { id: toastId });
+    } finally {
+      setIsCancellingCheckout(false);
     }
-    if (tx.payment_method === 'MANUAL_TRANSFER') {
-      return { expiresAtMs: createdMs + 24 * 60 * 60 * 1000, label: '24 Jam' };
-    }
-    const mins = getDuitkuExpiryMinutes(tx.bank_name || '', tx.payment_method || '');
-    const label = mins >= 60 && mins % 60 === 0 ? `${mins / 60} Jam` : `${mins} Menit`;
-    return { expiresAtMs: createdMs + mins * 60 * 1000, label };
   };
+
+  useEffect(() => {
+    const hasExpiredPending = transactions.some((tx: any) => resolveTransactionExpiry(tx).isExpired);
+    if (!hasExpiredPending) return;
+
+    let cancelled = false;
+    (async () => {
+      try {
+        const { data: { session } } = await supabase.auth.getSession();
+        if (!session || cancelled) return;
+        const res = await fetch('/api/payment/expire-stale', {
+          method: 'POST',
+          headers: { Authorization: `Bearer ${session.access_token}` },
+        });
+        if (res.ok && !cancelled) {
+          const json = await res.json();
+          if (json.expiredCount > 0) {
+            await refetchTransactions();
+          }
+        }
+      } catch {
+        // Ignore transient cleanup error
+      }
+    })();
+
+    return () => {
+      cancelled = true;
+    };
+  }, [transactions, refetchTransactions]);
 
   useEffect(() => {
     if (!pendingTx) return;
@@ -1298,6 +1346,8 @@ export default function ProfilePage() {
                                   ? 'MENUNGGU VERIFIKASI'
                                   : tx.status === 'PENDING'
                                   ? 'BELUM BAYAR'
+                                  : tx.status === 'FAILED' && tx.discount_detail?.expired_reason === 'PAYMENT_TIMEOUT'
+                                  ? 'KEDALUWARSA'
                                   : tx.status}
                               </span>
                             </div>
@@ -1397,7 +1447,15 @@ export default function ProfilePage() {
                           <h3 className="text-2xl font-black text-foreground">Rp {new Intl.NumberFormat('id-ID').format(pendingTx.amount)}</h3>
                           <p className="text-[10px] text-muted-foreground mt-1">ID: {pendingTx.id}</p>
                         </div>
-                        <span className="px-3 py-1 text-xs font-bold text-amber-600 bg-amber-500/10 border border-amber-500/20 rounded-full animate-pulse">Menunggu Pembayaran</span>
+                        {isPendingTxExpired ? (
+                          <span className="px-3 py-1 text-xs font-bold text-rose-600 bg-rose-500/10 border border-rose-500/20 rounded-full">
+                            Kedaluwarsa
+                          </span>
+                        ) : (
+                          <span className="px-3 py-1 text-xs font-bold text-amber-600 bg-amber-500/10 border border-amber-500/20 rounded-full animate-pulse">
+                            Menunggu Pembayaran
+                          </span>
+                        )}
                       </div>
                       <div className="bg-amber-500/5 border border-amber-500/20 rounded-xl p-4 flex flex-col sm:flex-row justify-between items-center gap-3">
                         <div className="space-y-1 text-center sm:text-left">
@@ -1409,7 +1467,32 @@ export default function ProfilePage() {
                           <p className="text-lg font-black font-mono text-amber-500">{timeLeft}</p>
                         </div>
                       </div>
-                      {(() => {
+                      {isPendingTxExpired ? (
+                        <div className="max-w-md mx-auto rounded-2xl border border-rose-500/30 bg-rose-500/5 p-6 text-center space-y-4">
+                          <div className="space-y-1.5">
+                            <p className="text-base font-extrabold text-rose-600 dark:text-rose-400">
+                              Batas Waktu Pembayaran Habis
+                            </p>
+                            <p className="text-xs sm:text-sm text-muted-foreground leading-relaxed">
+                              Tagihan ini sudah kedaluwarsa sehingga kode QRIS / nomor Virtual Account tidak lagi berlaku. Silakan buat tagihan baru untuk melanjutkan pembayaran.
+                            </p>
+                          </div>
+                          <Button
+                            type="button"
+                            onClick={handleExpireAndRetry}
+                            disabled={isCancellingCheckout}
+                            className="bg-amber-500 hover:bg-amber-600 text-slate-950 font-extrabold h-10 px-6 rounded-xl"
+                          >
+                            {isCancellingCheckout ? (
+                              <>
+                                <Loader2 className="h-4 w-4 animate-spin mr-2" /> Memproses...
+                              </>
+                            ) : (
+                              'Buat Tagihan Baru'
+                            )}
+                          </Button>
+                        </div>
+                      ) : (() => {
                         const txInstruction = getDuitkuPaymentInstruction({
                           methodCode: pendingTx.bank_name,
                           methodName: pendingTx.payment_method,
@@ -1509,7 +1592,7 @@ export default function ProfilePage() {
                         );
                       })()}
                       <div className="pt-4 border-t border-border flex flex-col sm:flex-row justify-end items-center gap-3">
-                        {pendingTx.discount_detail?.payment_url && (
+                        {!isPendingTxExpired && pendingTx.discount_detail?.payment_url && (
                           <a href={pendingTx.discount_detail.payment_url} target="_blank" rel="noopener noreferrer" className="w-full sm:w-auto">
                             <Button type="button" className="w-full sm:w-auto bg-indigo-600 hover:bg-indigo-700 text-white font-bold h-10 rounded-xl px-6">
                               Buka Halaman Pembayaran Duitku
@@ -1873,7 +1956,15 @@ export default function ProfilePage() {
                           <h3 className="text-2xl font-black text-foreground">Rp {new Intl.NumberFormat('id-ID').format(pendingTx.amount)}</h3>
                           <p className="text-[10px] text-muted-foreground mt-1">ID: {pendingTx.id}</p>
                         </div>
-                        <span className="px-3 py-1 text-xs font-bold text-amber-600 bg-amber-500/10 border border-amber-500/20 rounded-full animate-pulse">Menunggu Pembayaran</span>
+                        {isPendingTxExpired ? (
+                          <span className="px-3 py-1 text-xs font-bold text-rose-600 bg-rose-500/10 border border-rose-500/20 rounded-full">
+                            Kedaluwarsa
+                          </span>
+                        ) : (
+                          <span className="px-3 py-1 text-xs font-bold text-amber-600 bg-amber-500/10 border border-amber-500/20 rounded-full animate-pulse">
+                            Menunggu Pembayaran
+                          </span>
+                        )}
                       </div>
                       <div className="bg-amber-500/5 border border-amber-500/20 rounded-xl p-4 flex flex-col sm:flex-row justify-between items-center gap-3">
                         <div className="space-y-1 text-center sm:text-left">
@@ -1885,7 +1976,32 @@ export default function ProfilePage() {
                           <p className="text-lg font-black font-mono text-amber-500">{timeLeft}</p>
                         </div>
                       </div>
-                      {(() => {
+                      {isPendingTxExpired ? (
+                        <div className="max-w-md mx-auto rounded-2xl border border-rose-500/30 bg-rose-500/5 p-6 text-center space-y-4">
+                          <div className="space-y-1.5">
+                            <p className="text-base font-extrabold text-rose-600 dark:text-rose-400">
+                              Batas Waktu Pembayaran Habis
+                            </p>
+                            <p className="text-xs sm:text-sm text-muted-foreground leading-relaxed">
+                              Tagihan ini sudah kedaluwarsa sehingga kode QRIS / nomor Virtual Account tidak lagi berlaku. Silakan buat tagihan baru untuk melanjutkan pembayaran.
+                            </p>
+                          </div>
+                          <Button
+                            type="button"
+                            onClick={handleExpireAndRetry}
+                            disabled={isCancellingCheckout}
+                            className="bg-amber-500 hover:bg-amber-600 text-slate-950 font-extrabold h-10 px-6 rounded-xl"
+                          >
+                            {isCancellingCheckout ? (
+                              <>
+                                <Loader2 className="h-4 w-4 animate-spin mr-2" /> Memproses...
+                              </>
+                            ) : (
+                              'Buat Tagihan Baru'
+                            )}
+                          </Button>
+                        </div>
+                      ) : (() => {
                         const txInstruction = getDuitkuPaymentInstruction({
                           methodCode: pendingTx.bank_name,
                           methodName: pendingTx.payment_method,
@@ -1985,7 +2101,7 @@ export default function ProfilePage() {
                         );
                       })()}
                       <div className="pt-4 border-t border-border flex flex-col sm:flex-row justify-end items-center gap-3">
-                        {pendingTx.discount_detail?.payment_url && (
+                        {!isPendingTxExpired && pendingTx.discount_detail?.payment_url && (
                           <a href={pendingTx.discount_detail.payment_url} target="_blank" rel="noopener noreferrer" className="w-full sm:w-auto">
                             <Button type="button" className="w-full sm:w-auto bg-indigo-600 hover:bg-indigo-700 text-white font-bold h-10 rounded-xl px-6">
                               Buka Halaman Pembayaran Duitku

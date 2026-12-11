@@ -108,16 +108,26 @@ export async function POST(req: NextRequest) {
       return NextResponse.json({ success: true, message: 'Transaction already processed' });
     }
 
-    // 4. Map Duitku resultCode ('00' = Success, '01' = Failed / Expired)
+    // 4. Map Duitku resultCode ('00' = Success, '01' = Failed, '02' = Expired)
     const isSuccess = resultCode === '00';
     const newStatus: 'SUCCESS' | 'FAILED' = isSuccess ? 'SUCCESS' : 'FAILED';
 
+    const updatePayload: Record<string, unknown> = {
+      status: newStatus,
+      payment_method: transaction.payment_method || paymentCode || 'DUITKU',
+    };
+
+    if (!isSuccess) {
+      updatePayload.discount_detail = {
+        ...(transaction.discount_detail || {}),
+        expired_reason: resultCode === '02' ? 'PAYMENT_TIMEOUT' : 'GATEWAY_FAILED',
+        expired_at: new Date().toISOString(),
+      };
+    }
+
     const { error: updateTxError } = await supabase
       .from('transactions')
-      .update({
-        status: newStatus,
-        payment_method: transaction.payment_method || paymentCode || 'DUITKU',
-      })
+      .update(updatePayload)
       .eq('id', merchantOrderId);
 
     if (updateTxError) {

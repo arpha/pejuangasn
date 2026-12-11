@@ -24,6 +24,7 @@ import {
   getPaymentMode,
   MANUAL_MANDIRI_ACCOUNT,
 } from '@/lib/manual-payment';
+import { expireStalePendingTransactions } from '@/lib/payment-expiry';
 import type { MembershipPlan, PlanUpgradeDiscount } from '@/types';
 
 const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL || '';
@@ -72,6 +73,9 @@ export async function POST(req: NextRequest) {
         autoRefreshToken: false,
       },
     });
+
+    // Clean up any stale expired PENDING transactions for this user before creating a new invoice
+    await expireStalePendingTransactions(supabaseAdmin, user.id);
 
     // 3. Parse payment choices from request body & resolve admin-configured payment mode
     const body = await req.json().catch(() => ({}));
