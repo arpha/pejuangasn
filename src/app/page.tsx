@@ -5,7 +5,7 @@ import {
   BookOpen, GraduationCap, Award, CheckCircle2, ShieldCheck, ArrowRight,
   Users, Trophy, Star, BarChart3, Clock, Zap, Target, TrendingUp,
   FileText, Share2, Crown, BookMarked, Brain, MessageSquare, Lock,
-  Briefcase, Wallet, Layers, MapPin
+  Briefcase, Wallet, Layers, MapPin, Mail, Phone
 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { ThemeToggle } from '@/components/theme-toggle';
@@ -699,9 +699,31 @@ export default async function Home() {
               <p className="text-sm text-gray-500 dark:text-slate-400 max-w-sm leading-relaxed">
                 Platform simulasi tryout CAT &amp; CBT lengkap di Indonesia untuk CPNS, PPPK, Kedinasan, Rekrutmen Perusahaan, dan TPA UTBK-SNBT.
               </p>
-              <div className="flex items-start gap-2 text-xs text-gray-500 dark:text-slate-400 max-w-sm leading-relaxed">
-                <MapPin className="h-4 w-4 text-indigo-500 shrink-0 mt-0.5" />
-                <span>Komp. Bumi Panyawangan Jl. Garcinia No.25 Cileunyi Bandung</span>
+              <div className="space-y-2 text-xs text-gray-500 dark:text-slate-400 max-w-sm leading-relaxed">
+                <div className="flex items-start gap-2">
+                  <MapPin className="h-4 w-4 text-indigo-500 shrink-0 mt-0.5" />
+                  <span>Komp. Bumi Panyawangan Jl. Garcinia No.25 Cileunyi Bandung</span>
+                </div>
+                <div className="flex items-center gap-2">
+                  <Mail className="h-4 w-4 text-indigo-500 shrink-0" />
+                  <a
+                    href="mailto:halokelaskuy@gmail.com"
+                    className="hover:text-indigo-600 dark:hover:text-indigo-400 transition-colors"
+                  >
+                    halokelaskuy@gmail.com
+                  </a>
+                </div>
+                <div className="flex items-center gap-2">
+                  <Phone className="h-4 w-4 text-indigo-500 shrink-0" />
+                  <a
+                    href="https://wa.me/6287825916326"
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="hover:text-indigo-600 dark:hover:text-indigo-400 transition-colors"
+                  >
+                    0878-2591-6326
+                  </a>
+                </div>
               </div>
               {/* Social Media Links */}
               <div className="flex items-center gap-3 pt-2">
