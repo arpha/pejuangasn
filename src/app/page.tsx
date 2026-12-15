@@ -5,7 +5,7 @@ import {
   BookOpen, GraduationCap, Award, CheckCircle2, ShieldCheck, ArrowRight,
   Users, Trophy, Star, BarChart3, Clock, Zap, Target, TrendingUp,
   FileText, Share2, Crown, BookMarked, Brain, MessageSquare, Lock,
-  Briefcase, Wallet, Layers
+  Briefcase, Wallet, Layers, MapPin
 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { ThemeToggle } from '@/components/theme-toggle';
@@ -699,6 +699,10 @@ export default async function Home() {
               <p className="text-sm text-gray-500 dark:text-slate-400 max-w-sm leading-relaxed">
                 Platform simulasi tryout CAT &amp; CBT lengkap di Indonesia untuk CPNS, PPPK, Kedinasan, Rekrutmen Perusahaan, dan TPA UTBK-SNBT.
               </p>
+              <div className="flex items-start gap-2 text-xs text-gray-500 dark:text-slate-400 max-w-sm leading-relaxed">
+                <MapPin className="h-4 w-4 text-indigo-500 shrink-0 mt-0.5" />
+                <span>Komp. Bumi Panyawangan Jl. Garcinia No.25 Cileunyi Bandung</span>
+              </div>
               {/* Social Media Links */}
               <div className="flex items-center gap-3 pt-2">
                 <a

@@ -1,6 +1,6 @@
 'use client';
 
-import { Mail, MessageSquare, PhoneCall, HelpCircle, ExternalLink } from 'lucide-react';
+import { Mail, MessageSquare, PhoneCall, HelpCircle, ExternalLink, MapPin } from 'lucide-react';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
 
@@ -113,6 +113,36 @@ export default function KontakPage() {
           );
         })}
       </div>
+
+      {/* Office Address Card */}
+      <Card className="border border-amber-500/20 hover:border-amber-500/40 bg-amber-500/[0.02] transition-all duration-300 rounded-2xl overflow-hidden">
+        <CardContent className="p-6 sm:p-8 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+          <div className="flex items-start gap-4">
+            <div className="p-3 rounded-2xl w-fit text-amber-600 dark:text-amber-400 bg-amber-500/10 shrink-0">
+              <MapPin className="h-6 w-6" />
+            </div>
+            <div className="space-y-1">
+              <h2 className="text-lg font-black text-foreground">Alamat Kantor</h2>
+              <p className="text-sm font-bold text-foreground">
+                Komp. Bumi Panyawangan Jl. Garcinia No.25 Cileunyi Bandung
+              </p>
+              <p className="text-xs text-muted-foreground">
+                Kantor operasional resmi KelasKuy (Kabupaten Bandung, Jawa Barat).
+              </p>
+            </div>
+          </div>
+          <a
+            href="https://maps.google.com/?q=Komp.+Bumi+Panyawangan+Jl.+Garcinia+No.25+Cileunyi+Bandung"
+            target="_blank"
+            rel="noopener noreferrer"
+            className="shrink-0"
+          >
+            <Button variant="outline" className="w-full sm:w-auto h-10 font-bold border-border rounded-xl gap-2">
+              Buka di Google Maps <ExternalLink className="h-4 w-4" />
+            </Button>
+          </a>
+        </CardContent>
+      </Card>
 
       {/* Social Communities */}
       <div className="space-y-4 pt-4">
