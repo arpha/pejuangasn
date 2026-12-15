@@ -122,12 +122,9 @@ export default function KontakPage() {
               <MapPin className="h-6 w-6" />
             </div>
             <div className="space-y-1">
-              <h2 className="text-lg font-black text-foreground">Alamat Kantor</h2>
+              <h2 className="text-lg font-black text-foreground">Alamat Operasional</h2>
               <p className="text-sm font-bold text-foreground">
                 Komp. Bumi Panyawangan Jl. Garcinia No.25 Cileunyi Bandung
-              </p>
-              <p className="text-xs text-muted-foreground">
-                Kantor operasional resmi KelasKuy (Kabupaten Bandung, Jawa Barat).
               </p>
             </div>
           </div>
