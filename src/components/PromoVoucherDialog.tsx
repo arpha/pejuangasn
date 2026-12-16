@@ -126,7 +126,7 @@ export default function PromoVoucherDialog({ vouchers }: PromoVoucherDialogProps
       <Dialog open={open} onOpenChange={handleOpenChange}>
         <DialogContent
           showCloseButton={false}
-          className="sm:max-w-md p-0 overflow-hidden border border-amber-500/30 bg-card rounded-2xl shadow-2xl"
+          className="block min-w-0 w-[calc(100%-2rem)] sm:w-full sm:max-w-md p-0 overflow-hidden border border-amber-500/30 bg-card rounded-2xl shadow-2xl"
           onMouseEnter={() => setIsPaused(true)}
           onMouseLeave={() => setIsPaused(false)}
         >
@@ -152,10 +152,10 @@ export default function PromoVoucherDialog({ vouchers }: PromoVoucherDialogProps
           </div>
 
           {/* Slider Body */}
-          <div className="p-5 sm:p-6 space-y-4">
-            <div className="relative overflow-hidden rounded-xl">
+          <div className="p-5 sm:p-6 space-y-4 w-full min-w-0">
+            <div className="relative w-full min-w-0 overflow-hidden rounded-xl">
               <div
-                className="flex transition-transform duration-300 ease-out"
+                className="flex w-full transition-transform duration-300 ease-out"
                 style={{ transform: `translateX(-${activeIndex * 100}%)` }}
               >
                 {vouchers.map((voucher) => {
