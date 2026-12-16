@@ -17,7 +17,7 @@ import { supabase } from '@/lib/supabase';
 import { generateSessionToken, useAuthStore } from '@/store/useAuthStore';
 import { LogoIcon } from '@/components/logo';
 
-const IS_REGISTRATION_DISABLED = true;
+const IS_REGISTRATION_DISABLED = false;
 
 export default function RegisterPage() {
   const router = useRouter();
