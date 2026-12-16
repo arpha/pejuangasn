@@ -10,6 +10,8 @@ import {
 import { Button } from '@/components/ui/button';
 import { ThemeToggle } from '@/components/theme-toggle';
 import { Logo } from '@/components/logo';
+import PromoVoucherDialog from '@/components/PromoVoucherDialog';
+import { getActivePublicVouchers, type PublicPromoVoucher } from '@/lib/public-vouchers';
 import { getSiteUrl } from '@/lib/site-url';
 import type { MembershipPlan, Program } from '@/types';
 
@@ -24,6 +26,7 @@ export const metadata: Metadata = {
 export default async function Home() {
   let dbPlans: MembershipPlan[] = [];
   let dbPrograms: Program[] = [];
+  let activeVouchers: PublicPromoVoucher[] = [];
   try {
     const url = process.env.NEXT_PUBLIC_SUPABASE_URL;
     const key = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY;
@@ -48,6 +51,7 @@ export default async function Home() {
         dbPrograms = programsData as Program[];
       }
     }
+    activeVouchers = await getActivePublicVouchers(dbPlans);
   } catch {
     // Fallback to default pricing cards when DB isn't reachable at build time
   }
@@ -808,6 +812,8 @@ export default async function Home() {
           </div>
         </div>
       </footer>
+
+      <PromoVoucherDialog vouchers={activeVouchers} />
     </div>
   );
 }
