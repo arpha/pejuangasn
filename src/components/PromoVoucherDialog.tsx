@@ -9,7 +9,6 @@ import {
   ChevronLeft,
   ChevronRight,
   Copy,
-  Sparkles,
   Tag,
   Ticket,
   X,
@@ -143,10 +142,6 @@ export default function PromoVoucherDialog({ vouchers }: PromoVoucherDialogProps
               <X className="h-4 w-4" />
             </button>
             <DialogHeader className="text-left space-y-1.5 relative">
-              <div className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-white/15 backdrop-blur-xs text-[11px] font-bold w-fit">
-                <Sparkles className="h-3.5 w-3.5 text-amber-300" />
-                Promo Spesial KelasKuy
-              </div>
               <DialogTitle className="text-xl font-black text-white tracking-tight">
                 {hasMultiple ? `${vouchers.length} Kode Promo Tersedia!` : 'Kode Promo Tersedia!'}
               </DialogTitle>
