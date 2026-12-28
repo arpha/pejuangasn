@@ -2233,7 +2233,7 @@ export default function AdminTryoutManagementPage() {
 
                       <div className="bg-muted/40 p-4 rounded-xl border border-border">
                         <div className="text-xs text-muted-foreground font-semibold">Kategori & Akses</div>
-                        <div className="text-xl font-bold mt-1 text-foreground capitalize">{selectedPkg.category || 'MANDIRI'}</div>
+                        <div className="text-base sm:text-lg font-extrabold mt-1 text-foreground capitalize break-words">{selectedPkg.category || 'MANDIRI'}</div>
                         <div className="text-[10px] text-muted-foreground mt-1 font-semibold">{selectedPkg.type}</div>
                       </div>
 
@@ -2270,16 +2270,16 @@ export default function AdminTryoutManagementPage() {
                       )}
 
                     </div>
-
-                    {selectedPkg.category === 'KELOMPOK' && (
-                      <AdminPackageSessionsCard
-                        packageId={selectedPkg.id}
-                        onSessionsChanged={() => refetchPackages()}
-                      />
-                    )}
                   </CardContent>
                 )}
               </Card>
+
+              {selectedPkg.category === 'KELOMPOK' && (
+                <AdminPackageSessionsCard
+                  packageId={selectedPkg.id}
+                  onSessionsChanged={() => refetchPackages()}
+                />
+              )}
 
               {/* Statistical Allocation Breakdown */}
               <Card className="bg-card border-border shadow-sm">
