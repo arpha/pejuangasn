@@ -58,6 +58,31 @@ interface AdminStudyLogItem {
   created_at: string;
 }
 
+interface AdminTryoutResultItem {
+  id: string;
+  exam_id: string;
+  package_title: string;
+  package_category: string | null;
+  scoring_mode: string;
+  score_twk: number;
+  score_tiu: number;
+  score_tkp: number;
+  score_total: number;
+  is_passed: boolean;
+  section_scores: Record<
+    string,
+    {
+      category: string;
+      label: string;
+      score: number;
+      max_score: number;
+      passing_score: number;
+      passed: boolean;
+    }
+  > | null;
+  completed_at: string | null;
+}
+
 interface AdminUserItem {
   id: string;
   email: string;
@@ -86,6 +111,8 @@ interface AdminUserItem {
   recent_study_logs: AdminStudyLogItem[];
   completed_tryouts: number;
   passed_tryouts: number;
+  best_tryout_score: number | null;
+  tryout_results: AdminTryoutResultItem[];
   created_at: string;
   last_login_at: string | null;
 }
@@ -500,6 +527,9 @@ export default function AdminPenggunaPage() {
                         </p>
                         <p className="text-[10px] text-muted-foreground">
                           Tryout selesai: <strong className="text-foreground">{u.completed_tryouts}</strong>
+                          {u.best_tryout_score !== null && (
+                            <> • Skor tertinggi: <strong className="text-indigo-600 dark:text-indigo-400">{u.best_tryout_score}</strong></>
+                          )}
                         </p>
                       </div>
 
@@ -756,6 +786,104 @@ export default function AdminPenggunaPage() {
                 ) : (
                   <p className="text-xs text-muted-foreground italic">
                     Belum ada riwayat jam belajar yang tercatat (minimal 1 menit per sesi).
+                  </p>
+                )}
+              </div>
+              {/* 4. Tryout Results */}
+              <div className="space-y-3">
+                <h3 className="text-xs font-extrabold uppercase tracking-wider text-muted-foreground">
+                  4. Riwayat Nilai Tryout ({selectedUser.tryout_results.length})
+                </h3>
+                {selectedUser.tryout_results.length > 0 ? (
+                  <div className="space-y-2.5">
+                    {selectedUser.tryout_results.map((res) => {
+                      const sectionList = res.section_scores ? Object.values(res.section_scores) : [];
+                      return (
+                        <div
+                          key={res.id}
+                          className="p-3.5 rounded-xl border border-border bg-muted/20 space-y-2.5 text-xs"
+                        >
+                          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+                            <div className="space-y-0.5 min-w-0">
+                              <div className="flex flex-wrap items-center gap-2">
+                                <span className="font-extrabold text-sm text-foreground truncate">
+                                  {res.package_title}
+                                </span>
+                                {res.package_category && (
+                                  <span className="px-2 py-0.5 text-[10px] font-bold rounded bg-muted border border-border text-muted-foreground">
+                                    {res.package_category}
+                                  </span>
+                                )}
+                                <span
+                                  className={cn(
+                                    'px-2 py-0.5 text-[10px] font-extrabold rounded-full border',
+                                    res.is_passed
+                                      ? 'bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 border-emerald-500/30'
+                                      : 'bg-rose-500/10 text-rose-600 dark:text-rose-400 border-rose-500/30'
+                                  )}
+                                >
+                                  {res.is_passed ? 'LULUS' : 'TIDAK LULUS'}
+                                </span>
+                              </div>
+                              <p className="text-[11px] text-muted-foreground">
+                                Selesai: {formatDateTime(res.completed_at)}
+                              </p>
+                            </div>
+                            <div className="sm:text-right shrink-0">
+                              <span className="text-[10px] text-muted-foreground uppercase font-bold block">
+                                Total Skor
+                              </span>
+                              <span className="text-lg font-black font-mono text-indigo-600 dark:text-indigo-400">
+                                {res.score_total}
+                              </span>
+                            </div>
+                          </div>
+
+                          {sectionList.length > 0 ? (
+                            <div className="flex flex-wrap gap-2 pt-2 border-t border-border/60">
+                              {sectionList.map((sec) => (
+                                <div
+                                  key={sec.category}
+                                  className={cn(
+                                    'px-2.5 py-1 rounded-lg border text-[11px] font-bold',
+                                    sec.passed
+                                      ? 'bg-emerald-500/5 border-emerald-500/20 text-foreground'
+                                      : 'bg-rose-500/5 border-rose-500/20 text-foreground'
+                                  )}
+                                >
+                                  <span className="text-muted-foreground mr-1">{sec.label || sec.category}:</span>
+                                  <span>{sec.score}</span>
+                                  {sec.passing_score > 0 && (
+                                    <span className="text-[10px] text-muted-foreground ml-1">
+                                      (PG {sec.passing_score})
+                                    </span>
+                                  )}
+                                </div>
+                              ))}
+                            </div>
+                          ) : (
+                            <div className="flex flex-wrap gap-2 pt-2 border-t border-border/60">
+                              <span className="px-2.5 py-1 rounded-lg border border-border bg-card text-[11px] font-bold">
+                                <span className="text-muted-foreground mr-1">TWK:</span>
+                                {res.score_twk}
+                              </span>
+                              <span className="px-2.5 py-1 rounded-lg border border-border bg-card text-[11px] font-bold">
+                                <span className="text-muted-foreground mr-1">TIU:</span>
+                                {res.score_tiu}
+                              </span>
+                              <span className="px-2.5 py-1 rounded-lg border border-border bg-card text-[11px] font-bold">
+                                <span className="text-muted-foreground mr-1">TKP:</span>
+                                {res.score_tkp}
+                              </span>
+                            </div>
+                          )}
+                        </div>
+                      );
+                    })}
+                  </div>
+                ) : (
+                  <p className="text-xs text-muted-foreground italic">
+                    Pengguna ini belum menyelesaikan paket tryout apapun.
                   </p>
                 )}
               </div>
