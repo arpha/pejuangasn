@@ -333,6 +333,23 @@ export default function AdminDashboardPage() {
             </CardTitle>
           </Card>
         </Link>
+
+        {/* Card 8: Data Pengguna */}
+        <Link href="/admin/pengguna">
+          <Card className="relative bg-card border-border hover:border-indigo-500/50 hover:shadow-md transition-all flex flex-col items-center justify-center p-6 h-36 cursor-pointer text-center group">
+            {(stats?.users || 0) > 0 && (
+              <span className="absolute top-3 right-3 px-2 py-0.5 text-[10px] font-black rounded-full bg-indigo-600 text-white">
+                {stats?.users}
+              </span>
+            )}
+            <div className="bg-indigo-500/10 dark:bg-indigo-500/20 text-indigo-600 dark:text-indigo-400 p-2.5 rounded-xl mb-2 group-hover:scale-110 transition-transform duration-200 shrink-0">
+              <Users className="h-6 w-6" />
+            </div>
+            <CardTitle className="text-sm font-bold text-foreground group-hover:text-indigo-600 dark:group-hover:text-indigo-400 transition-colors">
+              Data Pengguna
+            </CardTitle>
+          </Card>
+        </Link>
       </div>
 
       {/* Main Grid: Packages vs Materials Lists */}
