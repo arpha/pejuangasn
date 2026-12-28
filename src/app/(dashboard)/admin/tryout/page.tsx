@@ -520,6 +520,7 @@ export default function AdminTryoutManagementPage() {
         passing_tkp: 166,
         start_time: '',
         end_time: '',
+        max_participants: '',
         price: 0,
         twk_mudah: 5,
         twk_sedang: 20,
@@ -2257,7 +2258,7 @@ export default function AdminTryoutManagementPage() {
                     {selectedPkg.category === 'KELOMPOK' && (
                       <AdminPackageSessionsCard
                         packageId={selectedPkg.id}
-                        onSessionsChanged={() => refetchPkg()}
+                        onSessionsChanged={() => refetchPackages()}
                       />
                     )}
                   </CardContent>

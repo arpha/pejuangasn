@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { authenticateRequestUser } from '@/lib/supabase-server';
-import { canAccessProgram, resolveAccountPlanState, type MembershipWithPlanPrograms } from '@/lib/membership';
+import { hasProgramAccess, resolveAccountPlanState, type MembershipWithPlanPrograms } from '@/lib/membership';
 
 export async function POST(req: NextRequest) {
   try {
@@ -58,16 +58,20 @@ export async function POST(req: NextRequest) {
       .select('*, membership_plans(*, membership_plan_programs(program_id))')
       .eq('user_id', auth.user.id);
 
-    const planState = resolveAccountPlanState(
-      (profileRow as { subscription_status?: string; trial_ends_at?: string | null } | null) || null,
-      (memberships || []) as MembershipWithPlanPrograms[]
-    );
+    const planState = resolveAccountPlanState({
+      allMemberships: (memberships || []) as MembershipWithPlanPrograms[],
+      trialEndsAt: profileRow?.trial_ends_at || null,
+      legacySubscriptionStatus: profileRow?.subscription_status || null,
+    });
 
     const includedInMembership =
       pkg.group_access_mode === 'INCLUDED_IN_MEMBERSHIP' &&
-      canAccessProgram({
+      hasProgramAccess({
         programId: pkg.program_id,
-        planState,
+        activeMemberships: planState.activeMemberships,
+        trialEndsAt: profileRow?.trial_ends_at || null,
+        legacySubscriptionStatus: profileRow?.subscription_status || null,
+        hasMembershipHistory: planState.hasMembershipHistory,
       });
 
     const isFree = !pkg.price || pkg.price <= 0;

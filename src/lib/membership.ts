@@ -463,7 +463,7 @@ export async function activateTransactionFulfillment(params: {
     package_id?: string | null;
     plan_id?: string | null;
     amount?: number;
-    discount_detail?: { final_product_price?: number } | null;
+    discount_detail?: { final_product_price?: number; session_id?: string | null } | null;
   };
 }) {
   const { supabaseAdmin, transaction } = params;

@@ -221,45 +221,54 @@ export default function ExamInstructionPage() {
       }
 
       // 3. Schedule check (prefer enrolled session schedule if multi-session is configured)
-      const now = new Date();
-      let startTime = examPackage.start_time ? new Date(examPackage.start_time) : null;
-      let endTime = examPackage.end_time ? new Date(examPackage.end_time) : null;
+      let cancelled = false;
+      (async () => {
+        const now = new Date();
+        let startTime = examPackage.start_time ? new Date(examPackage.start_time) : null;
+        let endTime = examPackage.end_time ? new Date(examPackage.end_time) : null;
 
-      if (isEnrolled && profile?.id) {
-        try {
-          const { data: enrollRow } = await supabase
-            .from('package_enrollments')
-            .select('session_id')
-            .eq('user_id', profile.id)
-            .eq('package_id', examPackage.id)
-            .maybeSingle();
-
-          if (enrollRow?.session_id) {
-            const { data: sessRow } = await supabase
-              .from('package_sessions')
-              .select('start_time, end_time')
-              .eq('id', enrollRow.session_id)
+        if (isEnrolled && profile?.id) {
+          try {
+            const { data: enrollRow } = await supabase
+              .from('package_enrollments')
+              .select('session_id')
+              .eq('user_id', profile.id)
+              .eq('package_id', examPackage.id)
               .maybeSingle();
-            if (sessRow?.start_time && sessRow?.end_time) {
-              startTime = new Date(sessRow.start_time);
-              endTime = new Date(sessRow.end_time);
-            }
-          }
-        } catch {
-          // Fallback to parent package schedule
-        }
-      }
 
-      if (startTime && now < startTime) {
-        toast.error(`Sesi ujian belum dibuka. Jadwal pengerjaan dimulai pada ${startTime.toLocaleString('id-ID')}`);
-        router.push('/tryout');
-        return;
-      }
-      if (endTime && now > endTime) {
-        toast.error('Sesi ujian tryout kelompok ini sudah berakhir.');
-        router.push('/tryout');
-        return;
-      }
+            if (enrollRow?.session_id) {
+              const { data: sessRow } = await supabase
+                .from('package_sessions')
+                .select('start_time, end_time')
+                .eq('id', enrollRow.session_id)
+                .maybeSingle();
+              if (sessRow?.start_time && sessRow?.end_time) {
+                startTime = new Date(sessRow.start_time);
+                endTime = new Date(sessRow.end_time);
+              }
+            }
+          } catch {
+            // Fallback to parent package schedule
+          }
+        }
+
+        if (cancelled) return;
+
+        if (startTime && now < startTime) {
+          toast.error(`Sesi ujian belum dibuka. Jadwal pengerjaan dimulai pada ${startTime.toLocaleString('id-ID')}`);
+          router.push('/tryout');
+          return;
+        }
+        if (endTime && now > endTime) {
+          toast.error('Sesi ujian tryout kelompok ini sudah berakhir.');
+          router.push('/tryout');
+          return;
+        }
+      })();
+
+      return () => {
+        cancelled = true;
+      };
     }
   }, [examPackage, isEnrolled, isLoadingPackage, isLoadingEnrollment, isLoadingAttempts, isLoadingAccess, packageAttempts, profile, router, canAccessProgram]);
 
