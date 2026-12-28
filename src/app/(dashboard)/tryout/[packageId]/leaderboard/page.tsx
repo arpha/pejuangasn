@@ -1,47 +1,78 @@
 'use client';
 
-import React, { useState } from 'react';
+import React, { useMemo, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { useParams, useRouter } from 'next/navigation';
-import { 
-  ArrowLeft, 
-  Award, 
-  Users, 
-  Trophy, 
-  TrendingUp, 
-  CheckCircle2, 
-  Search, 
-  Loader2, 
+import {
+  ArrowLeft,
+  Award,
+  CheckCircle2,
   HelpCircle,
-  Timer,
+  Loader2,
+  Search,
+  ShieldAlert,
   ShieldCheck,
-  ShieldAlert
+  Timer,
+  TrendingUp,
+  Trophy,
+  Users,
 } from 'lucide-react';
 
-import { supabase } from '@/lib/supabase';
 import { useAuthStore } from '@/store/useAuthStore';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
-import { toast } from 'sonner';
-import { Package } from '@/types';
 
-interface AttemptWithProfile {
+interface LeaderboardSectionScore {
+  category: string;
+  label?: string;
+  score: number;
+}
+
+interface LeaderboardEntry {
   id: string;
   user_id: string;
+  full_name: string;
+  province: string | null;
+  regency: string | null;
   score_twk: number;
   score_tiu: number;
   score_tkp: number;
   score_total: number;
   is_passed: boolean;
-  started_at: string;
-  completed_at: string;
-  profiles: {
-    full_name: string | null;
-    email: string;
-    province: string | null;
-    regency: string | null;
-  } | null;
+  section_scores: Record<string, LeaderboardSectionScore> | null;
+  duration_seconds: number;
+  completed_at: string | null;
+  attempt_count: number;
+}
+
+interface TryoutLeaderboardResponse {
+  package: {
+    id: string;
+    title: string;
+    description: string | null;
+    type: string;
+    category?: 'MANDIRI' | 'KELOMPOK' | null;
+    scoring_mode?: string | null;
+  };
+  stats: {
+    total: number;
+    highest: number;
+    average: number;
+    passRate: number;
+  };
+  entries: LeaderboardEntry[];
+}
+
+function formatDuration(seconds: number) {
+  const mins = Math.floor(seconds / 60);
+  const secs = seconds % 60;
+  return `${mins}m ${secs}s`;
+}
+
+function formatRegion(province?: string | null, regency?: string | null) {
+  if (province && regency) return `${province} - ${regency}`;
+  return province || regency || 'Indonesia';
 }
 
 export default function TryoutLeaderboardPage() {
@@ -51,119 +82,52 @@ export default function TryoutLeaderboardPage() {
   const { profile } = useAuthStore();
   const [searchQuery, setSearchQuery] = useState('');
 
-  // Fetch package details
-  const { data: examPackage, isLoading: isPkgLoading } = useQuery<Package>({
-    queryKey: ['package-details-leaderboard', packageId],
+  const { data, isLoading, isError } = useQuery<TryoutLeaderboardResponse>({
+    queryKey: ['leaderboard-tryout', packageId],
     queryFn: async () => {
-      const { data, error } = await supabase
-        .from('packages')
-        .select('*')
-        .eq('id', packageId)
-        .single();
-      if (error) throw error;
-      return data as Package;
-    }
+      const res = await fetch(`/api/leaderboard/tryout/${packageId}`);
+      const json = await res.json();
+      if (!res.ok) {
+        throw new Error(json.error || 'Gagal memuat data papan peringkat');
+      }
+      return json as TryoutLeaderboardResponse;
+    },
+    enabled: !!packageId,
   });
 
-  // Redirect if package is MANDIRI
-  React.useEffect(() => {
-    if (examPackage && examPackage.category === 'MANDIRI') {
-      toast.error('Papan peringkat (leaderboard) hanya tersedia untuk kategori tryout kelompok.');
-      router.push('/tryout');
+  const examPackage = data?.package;
+  const sortedAttempts = data?.entries || [];
+  const stats = data?.stats || { total: 0, highest: 0, average: 0, passRate: 0 };
+
+  // Detect dynamic section columns if non-SKD package uses section_scores
+  const sectionColumns = useMemo(() => {
+    const firstWithSections = sortedAttempts.find(
+      (a) => a.section_scores && Object.keys(a.section_scores).length > 0
+    );
+    if (!firstWithSections?.section_scores) {
+      return null;
     }
-  }, [examPackage, router]);
-
-  // Fetch all completed attempts for leaderboard
-  const { data: attempts = [], isLoading: isAttemptsLoading } = useQuery<AttemptWithProfile[]>({
-    queryKey: ['leaderboard-attempts', packageId],
-    queryFn: async () => {
-      const { data, error } = await supabase
-        .from('exam_attempts')
-        .select(`
-          id,
-          user_id,
-          score_twk,
-          score_tiu,
-          score_tkp,
-          score_total,
-          is_passed,
-          started_at,
-          completed_at,
-          profiles (
-            full_name,
-            email,
-            province,
-            regency
-          )
-        `)
-        .eq('exam_id', packageId)
-        .eq('status', 'COMPLETED');
-      if (error) throw error;
-      return (data || []) as unknown as AttemptWithProfile[];
-    }
-  });
-
-  // Helper to format duration: completed_at - started_at
-  const getDurationSeconds = (startedAt: string, completedAt: string) => {
-    const start = new Date(startedAt).getTime();
-    const end = new Date(completedAt).getTime();
-    return Math.max(0, Math.floor((end - start) / 1000));
-  };
-
-  const formatDuration = (seconds: number) => {
-    const mins = Math.floor(seconds / 60);
-    const secs = seconds % 60;
-    return `${mins}m ${secs}s`;
-  };
-
-  // Sort attempts: 1. score_total desc, 2. duration asc
-  const sortedAttempts = React.useMemo(() => {
-    return attempts
-      .map(att => {
-        const durationSecs = getDurationSeconds(att.started_at, att.completed_at);
-        return {
-          ...att,
-          durationSecs,
-          durationStr: formatDuration(durationSecs)
-        };
-      })
-      .sort((a, b) => {
-        if (b.score_total !== a.score_total) {
-          return b.score_total - a.score_total;
-        }
-        return a.durationSecs - b.durationSecs;
-      });
-  }, [attempts]);
-
-  // Statistics
-  const stats = React.useMemo(() => {
-    const total = sortedAttempts.length;
-    if (total === 0) return { total: 0, highest: 0, average: 0, passRate: 0 };
-
-    const highest = sortedAttempts[0].score_total;
-    const totalScore = sortedAttempts.reduce((acc, curr) => acc + curr.score_total, 0);
-    const average = Math.round(totalScore / total);
-    const passedCount = sortedAttempts.filter(a => a.is_passed).length;
-    const passRate = Math.round((passedCount / total) * 100);
-
-    return { total, highest, average, passRate };
+    const keys = Object.keys(firstWithSections.section_scores);
+    const isStandardSkd =
+      keys.length === 3 && keys.includes('TWK') && keys.includes('TIU') && keys.includes('TKP');
+    if (isStandardSkd) return null;
+    return keys;
   }, [sortedAttempts]);
 
-  // Filter list by search query
-  const filteredAttempts = React.useMemo(() => {
-    return sortedAttempts.filter(att => {
-      const name = att.profiles?.full_name?.toLowerCase() || '';
-      const province = att.profiles?.province?.toLowerCase() || '';
-      const regency = att.profiles?.regency?.toLowerCase() || '';
-      const query = searchQuery.toLowerCase().trim();
+  const filteredAttempts = useMemo(() => {
+    const query = searchQuery.toLowerCase().trim();
+    if (!query) return sortedAttempts;
+    return sortedAttempts.filter((att) => {
+      const name = att.full_name.toLowerCase();
+      const province = (att.province || '').toLowerCase();
+      const regency = (att.regency || '').toLowerCase();
       return name.includes(query) || province.includes(query) || regency.includes(query);
     });
   }, [sortedAttempts, searchQuery]);
 
-  // Top 3 Podium participants
   const top3 = sortedAttempts.slice(0, 3);
 
-  if (isPkgLoading || isAttemptsLoading) {
+  if (isLoading) {
     return (
       <div className="flex flex-col items-center justify-center min-h-[400px] py-12">
         <Loader2 className="h-8 w-8 animate-spin text-indigo-600 dark:text-indigo-400" />
@@ -172,13 +136,17 @@ export default function TryoutLeaderboardPage() {
     );
   }
 
-  if (!examPackage) {
+  if (isError || !examPackage) {
     return (
       <div className="text-center py-12 space-y-4">
         <HelpCircle className="h-12 w-12 text-rose-500 mx-auto" />
         <h3 className="text-lg font-bold text-foreground">Paket Tidak Ditemukan</h3>
-        <p className="text-muted-foreground text-sm">Paket tryout yang Anda tuju tidak valid atau telah dihapus.</p>
-        <Button onClick={() => router.push('/tryout')} className="bg-indigo-600 text-white"> Kembali ke Tryout </Button>
+        <p className="text-muted-foreground text-sm">
+          Paket tryout yang Anda tuju tidak valid atau telah dihapus.
+        </p>
+        <Button onClick={() => router.push('/tryout')} className="bg-indigo-600 text-white">
+          Kembali ke Tryout
+        </Button>
       </div>
     );
   }
@@ -187,25 +155,39 @@ export default function TryoutLeaderboardPage() {
     <div className="space-y-8 pb-12">
       {/* Header */}
       <div className="flex flex-col gap-2 border-b border-border pb-6">
-        <button 
-          onClick={() => router.push('/tryout')}
-          className="flex items-center gap-1.5 text-xs text-muted-foreground hover:text-foreground font-bold transition-colors w-fit mb-2"
-        >
-          <ArrowLeft className="h-3.5 w-3.5" /> Kembali ke Daftar Tryout
-        </button>
-        <div className="flex items-center gap-2 text-indigo-600 dark:text-indigo-400 font-semibold text-sm">
-          <Award className="h-4 w-4" /> Papan Peringkat Ujian CAT
+        <div className="flex flex-wrap items-center gap-3 mb-2">
+          <button
+            onClick={() => router.push('/tryout')}
+            className="flex items-center gap-1.5 text-xs text-muted-foreground hover:text-foreground font-bold transition-colors w-fit"
+          >
+            <ArrowLeft className="h-3.5 w-3.5" /> Kembali ke Daftar Tryout
+          </button>
+          <span className="text-muted-foreground/40">•</span>
+          <button
+            onClick={() => router.push('/leaderboard')}
+            className="text-xs text-indigo-600 dark:text-indigo-400 hover:underline font-bold"
+          >
+            Lihat Leaderboard Belajar
+          </button>
+        </div>
+
+        <div className="flex flex-wrap items-center gap-2 text-indigo-600 dark:text-indigo-400 font-semibold text-sm">
+          <Award className="h-4 w-4" />
+          <span>Papan Peringkat Ujian CAT</span>
+          <span className="px-2 py-0.5 text-[10px] font-extrabold rounded-full border border-indigo-500/30 bg-indigo-500/10 uppercase">
+            {examPackage.category === 'MANDIRI' ? 'Tryout Mandiri' : 'Tryout Kelompok'}
+          </span>
         </div>
         <h1 className="text-3xl font-extrabold text-foreground tracking-tight">{examPackage.title}</h1>
-        <p className="text-muted-foreground">Papan peringkat real-time untuk melihat persaingan nilai dan durasi pengerjaan seluruh peserta.</p>
+        <p className="text-muted-foreground text-sm">
+          Papan peringkat terbuka untuk semua peserta — menampilkan <strong>nilai tertinggi</strong> dari setiap pengguna.
+        </p>
       </div>
 
       {sortedAttempts.length > 0 ? (
         <div className="space-y-8">
-          
           {/* Summary Stats Cards */}
           <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
-            
             <Card className="bg-card border-border hover:border-indigo-500/30 transition-all duration-300 hover:shadow-sm rounded-2xl bg-gradient-to-br from-indigo-500/[0.02] to-transparent">
               <CardContent className="p-4.5 flex items-center gap-3">
                 <div className="h-10.5 w-10.5 bg-indigo-500/10 dark:bg-indigo-500/20 text-indigo-600 dark:text-indigo-400 rounded-2xl flex items-center justify-center shrink-0">
@@ -253,13 +235,11 @@ export default function TryoutLeaderboardPage() {
                 </div>
               </CardContent>
             </Card>
-
           </div>
 
           {/* Podium for Top 3 */}
           {top3.length > 0 && (
             <div className="flex flex-col md:flex-row gap-6 justify-center items-end py-8 max-w-3xl mx-auto">
-              
               {/* Rank 2 (Left) */}
               {top3[1] && (
                 <div className="order-2 md:order-1 flex-1 w-full flex flex-col items-center group/podium2">
@@ -268,24 +248,18 @@ export default function TryoutLeaderboardPage() {
                   </div>
                   <Card className="w-full bg-card border-slate-400/40 bg-gradient-to-b from-slate-500/[0.04] to-transparent shadow-[0_4px_20px_rgba(0,0,0,0.08)] mt-[-16px] text-center pt-7 pb-5 px-4 flex flex-col justify-between h-46 rounded-2xl hover:border-slate-400/60 transition-all duration-300">
                     <div className="space-y-1">
-                      <h4 className="font-extrabold text-foreground truncate text-sm">
-                        {top3[1].profiles?.full_name || 'Peserta Anonim'}
-                      </h4>
+                      <h4 className="font-extrabold text-foreground truncate text-sm">{top3[1].full_name}</h4>
                       <p className="text-[10px] text-muted-foreground truncate font-semibold">
-                        {top3[1].profiles?.province || top3[1].profiles?.regency 
-                          ? `${top3[1].profiles.province || ''}${top3[1].profiles.province && top3[1].profiles.regency ? ' - ' : ''}${top3[1].profiles.regency || ''}`
-                          : top3[1].profiles?.email}
+                        {formatRegion(top3[1].province, top3[1].regency)}
                       </p>
                     </div>
                     <div className="mt-2">
                       <span className="text-3xl font-black text-slate-500">{top3[1].score_total}</span>
                       <span className="text-[10px] text-muted-foreground block font-bold mt-1">
-                        ⏱️ {formatDuration(getDurationSeconds(top3[1].started_at, top3[1].completed_at))}
+                        ⏱️ {formatDuration(top3[1].duration_seconds)}
                       </span>
                     </div>
-                    <div className="mt-3 text-[10px] font-black text-slate-500 tracking-wider">
-                      🥈 PERAK
-                    </div>
+                    <div className="mt-3 text-[10px] font-black text-slate-500 tracking-wider">🥈 PERAK</div>
                   </Card>
                 </div>
               )}
@@ -298,24 +272,18 @@ export default function TryoutLeaderboardPage() {
                   </div>
                   <Card className="w-full bg-card border-amber-400 bg-gradient-to-b from-amber-500/[0.06] to-transparent shadow-[0_8px_30px_rgba(0,0,0,0.12)] mt-[-20px] text-center pt-9 pb-6 px-4 flex flex-col justify-between h-52 rounded-2xl hover:border-amber-400/80 transition-all duration-300">
                     <div className="space-y-1">
-                      <h4 className="font-black text-foreground truncate text-sm">
-                        {top3[0].profiles?.full_name || 'Peserta Anonim'}
-                      </h4>
+                      <h4 className="font-black text-foreground truncate text-sm">{top3[0].full_name}</h4>
                       <p className="text-[10px] text-muted-foreground truncate font-bold">
-                        {top3[0].profiles?.province || top3[0].profiles?.regency 
-                          ? `${top3[0].profiles.province || ''}${top3[0].profiles.province && top3[0].profiles.regency ? ' - ' : ''}${top3[0].profiles.regency || ''}`
-                          : top3[0].profiles?.email}
+                        {formatRegion(top3[0].province, top3[0].regency)}
                       </p>
                     </div>
                     <div className="mt-2">
                       <span className="text-4xl font-black text-amber-500">{top3[0].score_total}</span>
                       <span className="text-[10px] text-muted-foreground block font-bold mt-1">
-                        ⏱️ {formatDuration(getDurationSeconds(top3[0].started_at, top3[0].completed_at))}
+                        ⏱️ {formatDuration(top3[0].duration_seconds)}
                       </span>
                     </div>
-                    <div className="mt-3 text-[10px] font-black text-amber-600 tracking-wider">
-                      🏆 EMAS (JUARA)
-                    </div>
+                    <div className="mt-3 text-[10px] font-black text-amber-600 tracking-wider">🏆 EMAS (JUARA)</div>
                   </Card>
                 </div>
               )}
@@ -328,28 +296,21 @@ export default function TryoutLeaderboardPage() {
                   </div>
                   <Card className="w-full bg-card border-amber-800/40 bg-gradient-to-b from-amber-700/[0.04] to-transparent shadow-[0_4px_20px_rgba(0,0,0,0.08)] mt-[-16px] text-center pt-7 pb-5 px-4 flex flex-col justify-between h-46 rounded-2xl hover:border-amber-800/60 transition-all duration-300">
                     <div className="space-y-1">
-                      <h4 className="font-bold text-foreground truncate text-sm">
-                        {top3[2].profiles?.full_name || 'Peserta Anonim'}
-                      </h4>
+                      <h4 className="font-bold text-foreground truncate text-sm">{top3[2].full_name}</h4>
                       <p className="text-[10px] text-muted-foreground truncate font-semibold">
-                        {top3[2].profiles?.province || top3[2].profiles?.regency 
-                          ? `${top3[2].profiles.province || ''}${top3[2].profiles.province && top3[2].profiles.regency ? ' - ' : ''}${top3[2].profiles.regency || ''}`
-                          : top3[2].profiles?.email}
+                        {formatRegion(top3[2].province, top3[2].regency)}
                       </p>
                     </div>
                     <div className="mt-2">
                       <span className="text-3xl font-black text-amber-700">{top3[2].score_total}</span>
                       <span className="text-[10px] text-muted-foreground block font-bold mt-1">
-                        ⏱️ {formatDuration(getDurationSeconds(top3[2].started_at, top3[2].completed_at))}
+                        ⏱️ {formatDuration(top3[2].duration_seconds)}
                       </span>
                     </div>
-                    <div className="mt-3 text-[10px] font-black text-amber-700 tracking-wider">
-                      🥉 PERUNGGU
-                    </div>
+                    <div className="mt-3 text-[10px] font-black text-amber-700 tracking-wider">🥉 PERUNGGU</div>
                   </Card>
                 </div>
               )}
-
             </div>
           )}
 
@@ -357,32 +318,41 @@ export default function TryoutLeaderboardPage() {
           <Card className="bg-card border-border shadow-sm rounded-2xl overflow-hidden">
             <CardHeader className="pb-4">
               <CardTitle className="text-lg font-bold text-foreground">Daftar Peringkat Peserta</CardTitle>
-              <CardDescription>Cari peserta dan lihat rincian skor masing-masing materi.</CardDescription>
+              <CardDescription>
+                Skor tertinggi masing-masing peserta beserta rincian nilai subtes dan durasi pengerjaan.
+              </CardDescription>
             </CardHeader>
             <CardContent className="space-y-4">
-              
-              {/* Search bar */}
               <div className="relative max-w-md">
                 <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-4.5 w-4.5 text-muted-foreground" />
-                <Input 
-                  type="text" 
-                  placeholder="Cari nama, provinsi, atau kabupaten peserta..." 
+                <Input
+                  type="text"
+                  placeholder="Cari nama, provinsi, atau kabupaten peserta..."
                   value={searchQuery}
                   onChange={(e) => setSearchQuery(e.target.value)}
                   className="pl-10 h-10.5 bg-muted/30 border-border text-sm rounded-xl"
                 />
               </div>
- 
-              {/* Table Wrapper */}
+
               <div className="overflow-x-auto border border-border rounded-2xl">
                 <table className="w-full text-sm text-left">
                   <thead className="bg-muted text-muted-foreground uppercase font-black text-[10px] tracking-wider border-b border-border/80">
                     <tr>
                       <th className="p-4.5 text-center w-20">Peringkat</th>
                       <th className="p-4.5">Nama Peserta</th>
-                      <th className="p-4.5 text-center w-20">TWK</th>
-                      <th className="p-4.5 text-center w-20">TIU</th>
-                      <th className="p-4.5 text-center w-20">TKP</th>
+                      {sectionColumns ? (
+                        sectionColumns.map((colKey) => (
+                          <th key={colKey} className="p-4.5 text-center w-24">
+                            {colKey}
+                          </th>
+                        ))
+                      ) : (
+                        <>
+                          <th className="p-4.5 text-center w-20">TWK</th>
+                          <th className="p-4.5 text-center w-20">TIU</th>
+                          <th className="p-4.5 text-center w-20">TKP</th>
+                        </>
+                      )}
                       <th className="p-4.5 text-center w-24">Skor Total</th>
                       <th className="p-4.5 text-center w-28">Durasi</th>
                       <th className="p-4.5 text-center w-36">Status Kelulusan</th>
@@ -390,16 +360,16 @@ export default function TryoutLeaderboardPage() {
                   </thead>
                   <tbody className="divide-y divide-border/60">
                     {filteredAttempts.length > 0 ? (
-                      filteredAttempts.map((att, index) => {
-                        const originalRank = sortedAttempts.findIndex(x => x.id === att.id) + 1;
+                      filteredAttempts.map((att) => {
+                        const originalRank = sortedAttempts.findIndex((x) => x.id === att.id) + 1;
                         const isCurrentUser = profile && att.user_id === profile.id;
-                        
+
                         return (
-                          <tr 
+                          <tr
                             key={att.id}
                             className={`transition-colors leading-relaxed ${
-                              isCurrentUser 
-                                ? 'bg-indigo-500/5 hover:bg-indigo-500/10 dark:bg-indigo-500/10 dark:hover:bg-indigo-500/15 font-semibold border-l-4 border-l-indigo-600' 
+                              isCurrentUser
+                                ? 'bg-indigo-500/5 hover:bg-indigo-500/10 dark:bg-indigo-500/10 dark:hover:bg-indigo-500/15 font-semibold border-l-4 border-l-indigo-600'
                                 : 'hover:bg-muted/40 bg-card'
                             }`}
                           >
@@ -419,22 +389,38 @@ export default function TryoutLeaderboardPage() {
                             <td className="p-4.5">
                               <div className="flex flex-col min-w-0 pr-2">
                                 <span className="font-bold text-foreground truncate text-sm">
-                                  {att.profiles?.full_name || 'Peserta Anonim'}
+                                  {att.full_name}
+                                  {isCurrentUser && (
+                                    <span className="ml-2 text-[10px] px-1.5 py-0.5 rounded bg-indigo-600 text-white font-bold">
+                                      Anda
+                                    </span>
+                                  )}
                                 </span>
                                 <span className="text-[10px] text-muted-foreground truncate mt-0.5">
-                                  {att.profiles?.province || att.profiles?.regency 
-                                    ? `${att.profiles.province || ''}${att.profiles.province && att.profiles.regency ? ' - ' : ''}${att.profiles.regency || ''}`
-                                    : att.profiles?.email}
+                                  {formatRegion(att.province, att.regency)}
+                                  {att.attempt_count > 1 && ` • ${att.attempt_count}x percobaan`}
                                 </span>
                               </div>
                             </td>
-                            <td className="p-4.5 text-center font-bold text-muted-foreground">{att.score_twk}</td>
-                            <td className="p-4.5 text-center font-bold text-muted-foreground">{att.score_tiu}</td>
-                            <td className="p-4.5 text-center font-bold text-muted-foreground">{att.score_tkp}</td>
-                            <td className="p-4.5 text-center font-black text-foreground text-sm">{att.score_total}</td>
+                            {sectionColumns ? (
+                              sectionColumns.map((colKey) => (
+                                <td key={colKey} className="p-4.5 text-center font-bold text-muted-foreground">
+                                  {att.section_scores?.[colKey]?.score ?? 0}
+                                </td>
+                              ))
+                            ) : (
+                              <>
+                                <td className="p-4.5 text-center font-bold text-muted-foreground">{att.score_twk}</td>
+                                <td className="p-4.5 text-center font-bold text-muted-foreground">{att.score_tiu}</td>
+                                <td className="p-4.5 text-center font-bold text-muted-foreground">{att.score_tkp}</td>
+                              </>
+                            )}
+                            <td className="p-4.5 text-center font-black text-foreground text-sm">
+                              {att.score_total}
+                            </td>
                             <td className="p-4.5 text-center text-xs font-semibold text-muted-foreground">
                               <span className="inline-flex items-center gap-1">
-                                <Timer className="h-3.5 w-3.5" /> {att.durationStr}
+                                <Timer className="h-3.5 w-3.5" /> {formatDuration(att.duration_seconds)}
                               </span>
                             </td>
                             <td className="p-4.5 text-center">
@@ -453,7 +439,10 @@ export default function TryoutLeaderboardPage() {
                       })
                     ) : (
                       <tr>
-                        <td colSpan={8} className="p-8 text-center text-sm text-muted-foreground font-semibold">
+                        <td
+                          colSpan={(sectionColumns ? sectionColumns.length : 3) + 5}
+                          className="p-8 text-center text-sm text-muted-foreground font-semibold"
+                        >
                           Tidak ditemukan nama peserta yang cocok dengan kata kunci pencarian Anda.
                         </td>
                       </tr>
@@ -461,10 +450,8 @@ export default function TryoutLeaderboardPage() {
                   </tbody>
                 </table>
               </div>
- 
             </CardContent>
           </Card>
-          
         </div>
       ) : (
         <Card className="border border-dashed border-border py-16 text-center">
@@ -474,15 +461,17 @@ export default function TryoutLeaderboardPage() {
             </div>
             <h3 className="font-bold text-foreground">Belum Ada Peringkat</h3>
             <p className="text-sm text-muted-foreground leading-relaxed">
-              Belum ada peserta yang menyelesaikan ujian tryout kelompok ini. Kerjakan ujian sekarang dan jadilah yang pertama terdaftar di papan peringkat!
+              Belum ada peserta yang menyelesaikan ujian tryout ini. Kerjakan ujian sekarang dan jadilah yang pertama terdaftar di papan peringkat!
             </p>
-            <Button onClick={() => router.push(`/tryout/${packageId}/instruction`)} className="bg-indigo-600 hover:bg-indigo-700 text-white font-bold h-10 px-6">
+            <Button
+              onClick={() => router.push(`/tryout/${packageId}/instruction`)}
+              className="bg-indigo-600 hover:bg-indigo-700 text-white font-bold h-10 px-6"
+            >
               Mulai Ujian
             </Button>
           </div>
         </Card>
       )}
-
     </div>
   );
 }

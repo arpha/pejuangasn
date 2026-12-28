@@ -18,7 +18,8 @@ import {
   FileText,
   ChevronLeft,
   ChevronRight,
-  Clock
+  Clock,
+  Trophy
 } from 'lucide-react';
 import { toast } from 'sonner';
 
@@ -160,6 +161,7 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
     { name: 'Materi Belajar', href: '/materi', icon: BookOpen },
     { name: 'Latihan Soal', href: '/latihan', icon: HelpCircle },
     { name: 'Tryout CAT', href: '/tryout', icon: Award },
+    { name: 'Leaderboard', href: '/leaderboard', icon: Trophy },
     { name: 'Blog Informasi', href: '/blog', icon: FileText },
   ];
 

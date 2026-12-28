@@ -360,16 +360,14 @@ export default function TryoutsPage() {
         </CardContent>
 
         <CardFooter className="p-6 flex flex-col sm:flex-row gap-3">
-          {isKelompok && (
-            <Link href={`/tryout/${pack.id}/leaderboard`} className="flex-1">
-              <Button 
-                variant="outline"
-                className="w-full font-bold flex items-center justify-center gap-2 h-11 border-border bg-background hover:bg-muted text-foreground transition-all rounded-xl"
-              >
-                Papan Peringkat
-              </Button>
-            </Link>
-          )}
+          <Link href={`/tryout/${pack.id}/leaderboard`} className="flex-1">
+            <Button 
+              variant="outline"
+              className="w-full font-bold flex items-center justify-center gap-2 h-11 border-border bg-background hover:bg-muted text-foreground transition-all rounded-xl"
+            >
+              Papan Peringkat
+            </Button>
+          </Link>
 
           {isKelompok && !isEnrolled ? (
             <Button
@@ -386,19 +384,19 @@ export default function TryoutsPage() {
               )}
             </Button>
           ) : isKelompok && isFinished ? (
-            <Link href={`/tryout/${pack.id}/result?attemptId=${existingAttempt.id}`} className={isKelompok ? 'flex-1' : 'w-full'}>
+            <Link href={`/tryout/${pack.id}/result?attemptId=${existingAttempt.id}`} className="flex-1">
               <Button className="w-full bg-emerald-600 hover:bg-emerald-700 text-white font-bold h-11 flex items-center justify-center gap-2 rounded-xl shadow-sm">
                 Lihat Hasil Ujian
               </Button>
             </Link>
           ) : isInProgress ? (
-            <Link href={`/tryout/${pack.id}/exam`} className={isKelompok ? 'flex-1' : 'w-full'}>
+            <Link href={`/tryout/${pack.id}/exam`} className="flex-1">
               <Button className="w-full bg-amber-600 hover:bg-amber-700 text-white font-bold h-11 flex items-center justify-center gap-2 rounded-xl shadow-sm">
                 Lanjutkan Ujian
               </Button>
             </Link>
           ) : isLocked ? (
-            <Link href="/profil?tab=paket" className={isKelompok ? 'flex-1' : 'w-full'}>
+            <Link href="/profil?tab=paket" className="flex-1">
               <Button className="w-full bg-orange-600 hover:bg-orange-700 text-white font-bold h-11 flex items-center justify-center gap-2 rounded-xl shadow-md shadow-orange-500/10 transition-all hover:scale-[1.01] active:scale-[0.99]">
                 <Lock className="h-4 w-4" /> Terkunci (Upgrade Pro)
               </Button>
@@ -407,9 +405,7 @@ export default function TryoutsPage() {
             <Button 
               onClick={() => handleStartExam(pack)}
               disabled={isKelompok && scheduleStatus !== 'ACTIVE'}
-              className={`font-bold flex items-center justify-center gap-2 h-11 transition-all rounded-xl shadow-sm ${
-                isKelompok ? 'flex-1' : 'w-full'
-              } ${
+              className={`flex-1 font-bold flex items-center justify-center gap-2 h-11 transition-all rounded-xl shadow-sm ${
                 isKelompok && scheduleStatus !== 'ACTIVE'
                   ? 'bg-muted text-muted-foreground'
                   : isPremiumType
