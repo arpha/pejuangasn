@@ -22,6 +22,7 @@ import {
 import { toast } from 'sonner';
 
 import { supabase } from '@/lib/supabase';
+import { pickBalancedQuestionsBySubCategory } from '@/lib/question-randomizer';
 import { useAuthStore } from '@/store/useAuthStore';
 import { useProgramAccess } from '@/hooks/useProgramAccess';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle, CardFooter } from '@/components/ui/card';
@@ -726,16 +727,13 @@ export default function AdminTryoutManagementPage() {
     const toastId = toast.loading('Memproses pengacakan soal...');
 
     try {
-      // Helper function to pick random items from pool
+      // Helper function to pick random items evenly balanced across sub-categories
       const pickRandom = (category: string, difficulty: string, count: number) => {
-        const pool = allQuestions.filter(q => q.category === category && q.difficulty === difficulty);
-        // Shuffle (Fisher-Yates)
-        const shuffled = [...pool];
-        for (let i = shuffled.length - 1; i > 0; i--) {
-          const j = Math.floor(Math.random() * (i + 1));
-          [shuffled[i], shuffled[j]] = [shuffled[j], shuffled[i]];
-        }
-        return shuffled.slice(0, count);
+        const pool = allQuestions.filter((q) => {
+          const matchesProgram = !selectedPkg?.program_id || q.program_id === selectedPkg.program_id;
+          return matchesProgram && q.category === category && q.difficulty === difficulty;
+        });
+        return pickBalancedQuestionsBySubCategory(pool, count);
       };
 
       // Select questions for each group

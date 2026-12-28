@@ -7,6 +7,7 @@ import { ArrowLeft, Loader2, Play, AlertTriangle } from 'lucide-react';
 import { toast } from 'sonner';
 
 import { supabase } from '@/lib/supabase';
+import { pickBalancedQuestionsBySubCategory } from '@/lib/question-randomizer';
 import { useAuthStore } from '@/store/useAuthStore';
 import { useProgramAccess } from '@/hooks/useProgramAccess';
 import { useExamStore } from '@/store/useExamStore';
@@ -283,90 +284,83 @@ export default function ExamInstructionPage() {
           (examPackage.tkp_mudah || 0) + (examPackage.tkp_sedang || 0) + (examPackage.tkp_sulit || 0);
 
         if (customCategoryCounts && customCategoryCounts.length > 0) {
-          try {
-            const { data: rpcData, error: rpcError } = await supabase.rpc('get_random_program_questions', {
-              p_program_id: examPackage.program_id || null,
-              p_category_counts: customCategoryCounts,
-              p_only_free: examPackage.type !== 'PREMIUM',
-            });
-            if (rpcError) throw rpcError;
-            if (rpcData && rpcData.length > 0) {
-              questionsList = rpcData;
+          const { data: bankQuestions, error: bankErr } = await supabase.from('questions').select('*');
+          if (!bankErr && bankQuestions && bankQuestions.length > 0) {
+            const picked: Question[] = [];
+            for (const cfg of customCategoryCounts) {
+              const pool = bankQuestions.filter((q) => {
+                const matchProgram = !examPackage.program_id || q.program_id === examPackage.program_id;
+                const matchCat = !cfg.category || q.category === cfg.category;
+                const matchDiff = !cfg.difficulty || cfg.difficulty === 'ALL' || q.difficulty === cfg.difficulty;
+                const matchType = examPackage.type === 'PREMIUM' || (q.type || 'FREE') === 'FREE';
+                return matchProgram && matchCat && matchDiff && matchType;
+              });
+              picked.push(...pickBalancedQuestionsBySubCategory(pool, cfg.count || 0));
             }
-          } catch (rpcErr) {
-            console.warn('RPC get_random_program_questions failed, falling back to client-side filter:', rpcErr);
-            const { data: bankQuestions } = await supabase.from('questions').select('*');
-            if (bankQuestions && bankQuestions.length > 0) {
-              const picked: Question[] = [];
-              for (const cfg of customCategoryCounts) {
-                const pool = bankQuestions.filter((q) => {
-                  const matchProgram = !examPackage.program_id || q.program_id === examPackage.program_id;
-                  const matchCat = !cfg.category || q.category === cfg.category;
-                  const matchDiff = !cfg.difficulty || cfg.difficulty === 'ALL' || q.difficulty === cfg.difficulty;
-                  const matchType = examPackage.type === 'PREMIUM' || (q.type || 'FREE') === 'FREE';
-                  return matchProgram && matchCat && matchDiff && matchType;
-                });
-                const shuffled = [...pool].sort(() => Math.random() - 0.5);
-                picked.push(...shuffled.slice(0, cfg.count || 0));
+            questionsList = picked;
+          } else {
+            try {
+              const { data: rpcData, error: rpcError } = await supabase.rpc('get_random_program_questions', {
+                p_program_id: examPackage.program_id || null,
+                p_category_counts: customCategoryCounts,
+                p_only_free: examPackage.type !== 'PREMIUM',
+              });
+              if (rpcError) throw rpcError;
+              if (rpcData && rpcData.length > 0) {
+                questionsList = rpcData;
               }
-              questionsList = picked;
+            } catch (rpcErr) {
+              console.warn('RPC get_random_program_questions failed:', rpcErr);
             }
           }
         } else if (totalDifficultyCounts > 0) {
-          try {
-            const { data: rpcData, error: rpcError } = await supabase.rpc('get_random_exam_questions', {
-              p_twk_mudah: examPackage.twk_mudah || 0,
-              p_twk_sedang: examPackage.twk_sedang || 0,
-              p_twk_sulit: examPackage.twk_sulit || 0,
-              p_tiu_mudah: examPackage.tiu_mudah || 0,
-              p_tiu_sedang: examPackage.tiu_sedang || 0,
-              p_tiu_sulit: examPackage.tiu_sulit || 0,
-              p_tkp_mudah: examPackage.tkp_mudah || 0,
-              p_tkp_sedang: examPackage.tkp_sedang || 0,
-              p_tkp_sulit: examPackage.tkp_sulit || 0,
-              p_only_free: examPackage.type !== 'PREMIUM',
-            });
+          const { data: bankQuestions, error: bankErr } = await supabase
+            .from('questions')
+            .select('*');
 
-            if (rpcError) throw rpcError;
-            
-            if (rpcData && rpcData.length > 0) {
-              questionsList = rpcData;
-            }
-          } catch (rpcErr) {
-            console.warn('RPC get_random_exam_questions failed or is missing, falling back to client-side filter:', rpcErr);
-            
-            // Fallback: Fetch questions from bank and filter client-side
-            const { data: bankQuestions, error: bankErr } = await supabase
-              .from('questions')
-              .select('*');
+          if (!bankErr && bankQuestions && bankQuestions.length > 0) {
+            const pickBalanced = (category: string, difficulty: string, count: number) => {
+              const pool = bankQuestions.filter((q) => {
+                const matchesProgram = !examPackage.program_id || q.program_id === examPackage.program_id;
+                const matchesCategory = q.category === category;
+                const matchesDifficulty = q.difficulty === difficulty;
+                const matchesType = examPackage.type === 'PREMIUM' || (q.type || 'FREE') === 'FREE';
+                return matchesProgram && matchesCategory && matchesDifficulty && matchesType;
+              });
+              return pickBalancedQuestionsBySubCategory(pool, count);
+            };
 
-            if (!bankErr && bankQuestions && bankQuestions.length > 0) {
-              const pickRandom = (category: string, difficulty: string, count: number) => {
-                const pool = bankQuestions.filter(q => {
-                  const matchesCategory = q.category === category;
-                  const matchesDifficulty = q.difficulty === difficulty;
-                  const matchesType = examPackage.type === 'PREMIUM' || (q.type || 'FREE') === 'FREE';
-                  return matchesCategory && matchesDifficulty && matchesType;
-                });
-                const shuffled = [...pool];
-                for (let i = shuffled.length - 1; i > 0; i--) {
-                  const j = Math.floor(Math.random() * (i + 1));
-                  [shuffled[i], shuffled[j]] = [shuffled[j], shuffled[i]];
-                }
-                return shuffled.slice(0, count);
-              };
-
-              questionsList = [
-                ...pickRandom('TWK', 'MUDAH', examPackage.twk_mudah || 0),
-                ...pickRandom('TWK', 'SEDANG', examPackage.twk_sedang || 0),
-                ...pickRandom('TWK', 'SULIT', examPackage.twk_sulit || 0),
-                ...pickRandom('TIU', 'MUDAH', examPackage.tiu_mudah || 0),
-                ...pickRandom('TIU', 'SEDANG', examPackage.tiu_sedang || 0),
-                ...pickRandom('TIU', 'SULIT', examPackage.tiu_sulit || 0),
-                ...pickRandom('TKP', 'MUDAH', examPackage.tkp_mudah || 0),
-                ...pickRandom('TKP', 'SEDANG', examPackage.tkp_sedang || 0),
-                ...pickRandom('TKP', 'SULIT', examPackage.tkp_sulit || 0),
-              ];
+            questionsList = [
+              ...pickBalanced('TWK', 'MUDAH', examPackage.twk_mudah || 0),
+              ...pickBalanced('TWK', 'SEDANG', examPackage.twk_sedang || 0),
+              ...pickBalanced('TWK', 'SULIT', examPackage.twk_sulit || 0),
+              ...pickBalanced('TIU', 'MUDAH', examPackage.tiu_mudah || 0),
+              ...pickBalanced('TIU', 'SEDANG', examPackage.tiu_sedang || 0),
+              ...pickBalanced('TIU', 'SULIT', examPackage.tiu_sulit || 0),
+              ...pickBalanced('TKP', 'MUDAH', examPackage.tkp_mudah || 0),
+              ...pickBalanced('TKP', 'SEDANG', examPackage.tkp_sedang || 0),
+              ...pickBalanced('TKP', 'SULIT', examPackage.tkp_sulit || 0),
+            ];
+          } else {
+            try {
+              const { data: rpcData, error: rpcError } = await supabase.rpc('get_random_exam_questions', {
+                p_twk_mudah: examPackage.twk_mudah || 0,
+                p_twk_sedang: examPackage.twk_sedang || 0,
+                p_twk_sulit: examPackage.twk_sulit || 0,
+                p_tiu_mudah: examPackage.tiu_mudah || 0,
+                p_tiu_sedang: examPackage.tiu_sedang || 0,
+                p_tiu_sulit: examPackage.tiu_sulit || 0,
+                p_tkp_mudah: examPackage.tkp_mudah || 0,
+                p_tkp_sedang: examPackage.tkp_sedang || 0,
+                p_tkp_sulit: examPackage.tkp_sulit || 0,
+                p_only_free: examPackage.type !== 'PREMIUM',
+              });
+              if (rpcError) throw rpcError;
+              if (rpcData && rpcData.length > 0) {
+                questionsList = rpcData;
+              }
+            } catch (rpcErr) {
+              console.warn('RPC get_random_exam_questions failed:', rpcErr);
             }
           }
         }
