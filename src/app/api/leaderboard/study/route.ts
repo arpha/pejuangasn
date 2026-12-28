@@ -5,6 +5,12 @@ export const dynamic = 'force-dynamic';
 
 type StudyPeriod = 'all' | 'month' | 'week';
 
+function getDurationSeconds(startedAt?: string | null, completedAt?: string | null): number {
+  if (!startedAt || !completedAt) return 0;
+  const diffMs = new Date(completedAt).getTime() - new Date(startedAt).getTime();
+  return diffMs > 0 ? Math.round(diffMs / 1000) : 0;
+}
+
 export async function GET(req: NextRequest) {
   try {
     const periodParam = (req.nextUrl.searchParams.get('period') || 'all').toLowerCase();
@@ -17,19 +23,27 @@ export async function GET(req: NextRequest) {
       .from('study_logs')
       .select('user_id, activity_type, duration_seconds, created_at');
 
+    let attemptsQuery = supabaseAdmin
+      .from('exam_attempts')
+      .select('user_id, started_at, completed_at')
+      .eq('status', 'COMPLETED');
+
     if (period === 'week') {
       const since = new Date(Date.now() - 7 * 24 * 60 * 60 * 1000).toISOString();
       logsQuery = logsQuery.gte('created_at', since);
+      attemptsQuery = attemptsQuery.gte('completed_at', since);
     } else if (period === 'month') {
       const now = new Date();
       const startOfMonth = new Date(now.getFullYear(), now.getMonth(), 1).toISOString();
       logsQuery = logsQuery.gte('created_at', startOfMonth);
+      attemptsQuery = attemptsQuery.gte('completed_at', startOfMonth);
     }
 
-    const [{ data: logs, error: logsError }, { data: profiles, error: profError }] =
+    const [{ data: logs, error: logsError }, { data: profiles, error: profError }, { data: completedAttempts }] =
       await Promise.all([
         logsQuery,
         supabaseAdmin.from('profiles').select('id, full_name, province, regency'),
+        attemptsQuery,
       ]);
 
     if (logsError) {
@@ -99,6 +113,56 @@ export async function GET(req: NextRequest) {
       }
 
       byUser.set(log.user_id, current);
+    }
+
+    // Align TRYOUT duration with completed exam_attempts (completed_at - started_at)
+    const attemptTryoutByUser = new Map<
+      string,
+      { seconds: number; count: number; lastAt: string | null }
+    >();
+
+    for (const att of completedAttempts || []) {
+      const secs = getDurationSeconds(att.started_at, att.completed_at);
+      if (secs <= 0) continue;
+      const existing = attemptTryoutByUser.get(att.user_id) || {
+        seconds: 0,
+        count: 0,
+        lastAt: null,
+      };
+      existing.seconds += secs;
+      existing.count += 1;
+      if (att.completed_at && (!existing.lastAt || new Date(att.completed_at) > new Date(existing.lastAt))) {
+        existing.lastAt = att.completed_at;
+      }
+      attemptTryoutByUser.set(att.user_id, existing);
+    }
+
+    for (const [userId, attStats] of attemptTryoutByUser.entries()) {
+      const prof = profileMap.get(userId);
+      const current = byUser.get(userId) || {
+        user_id: userId,
+        full_name: prof?.full_name || 'Peserta Anonim',
+        province: prof?.province || null,
+        regency: prof?.regency || null,
+        total_seconds: 0,
+        total_sessions: 0,
+        breakdown: { MATERI: 0, LATIHAN: 0, TRYOUT: 0 },
+        last_study_at: null,
+      };
+
+      if (attStats.seconds > current.breakdown.TRYOUT) {
+        current.breakdown.TRYOUT = attStats.seconds;
+      }
+      current.total_seconds =
+        current.breakdown.MATERI + current.breakdown.LATIHAN + current.breakdown.TRYOUT;
+      if (current.total_sessions < attStats.count) {
+        current.total_sessions = attStats.count;
+      }
+      if (attStats.lastAt && (!current.last_study_at || new Date(attStats.lastAt) > new Date(current.last_study_at))) {
+        current.last_study_at = attStats.lastAt;
+      }
+
+      byUser.set(userId, current);
     }
 
     const entries = Array.from(byUser.values())
