@@ -6,7 +6,7 @@ export type AttemptStatusType = 'IN_PROGRESS' | 'COMPLETED' | 'KELUAR';
 export type DifficultyType = 'MUDAH' | 'SEDANG' | 'SULIT';
 export type TryoutCategoryType = 'MANDIRI' | 'KELOMPOK';
 export type ScoringModeType = 'SKD_BKN' | 'TOTAL_SCORE' | 'CUSTOM_SECTIONS';
-export type GroupAccessModeType = 'TICKET_ONLY' | 'INCLUDED_IN_MEMBERSHIP' | 'MEMBER_DISCOUNT';
+export type GroupAccessModeType = 'TICKET_ONLY' | 'INCLUDED_IN_MEMBERSHIP' | 'MEMBER_DISCOUNT' | 'FREE_ALL_USERS';
 export type SubCategoryType = string;
 
 export interface ProgramCategory {

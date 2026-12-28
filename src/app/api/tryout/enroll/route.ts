@@ -74,7 +74,7 @@ export async function POST(req: NextRequest) {
         hasMembershipHistory: planState.hasMembershipHistory,
       });
 
-    const isFree = !pkg.price || pkg.price <= 0;
+    const isFree = !pkg.price || pkg.price <= 0 || pkg.group_access_mode === 'FREE_ALL_USERS';
     if (!isFree && !includedInMembership) {
       return NextResponse.json(
         { error: 'Paket ini berbayar. Silakan selesaikan pembayaran tiket terlebih dahulu.' },

@@ -235,14 +235,16 @@ export default function TryoutsPage() {
 
     const includedInMembership =
       pkg.group_access_mode === 'INCLUDED_IN_MEMBERSHIP' && canAccessProgram(pkg.program_id);
-    const effectivePrice = includedInMembership
-      ? 0
-      : pkg.group_access_mode === 'MEMBER_DISCOUNT' &&
-          canAccessProgram(pkg.program_id) &&
-          typeof pkg.member_price === 'number' &&
-          pkg.member_price > 0
-        ? pkg.member_price
-        : pkg.price || 0;
+    const isFreeForAll = pkg.group_access_mode === 'FREE_ALL_USERS';
+    const effectivePrice =
+      isFreeForAll || includedInMembership
+        ? 0
+        : pkg.group_access_mode === 'MEMBER_DISCOUNT' &&
+            canAccessProgram(pkg.program_id) &&
+            typeof pkg.member_price === 'number' &&
+            pkg.member_price > 0
+          ? pkg.member_price
+          : pkg.price || 0;
 
     if (effectivePrice > 0) {
       const confirmJoin = window.confirm(
@@ -587,6 +589,8 @@ export default function TryoutsPage() {
                 'Kuota Penuh'
               ) : scheduleStatus === 'ENDED' ? (
                 'Pendaftaran Ditutup'
+              ) : pack.group_access_mode === 'FREE_ALL_USERS' || !pack.price || pack.price <= 0 ? (
+                'Daftar Gratis'
               ) : (
                 <>
                   <DollarSign className="h-4 w-4" /> Daftar / Beli Tiket

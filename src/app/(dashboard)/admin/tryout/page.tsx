@@ -1130,10 +1130,18 @@ export default function AdminTryoutManagementPage() {
                           <select
                             id="new_group_access"
                             value={pkgFormData.group_access_mode}
-                            onChange={(e) => setPkgFormData(prev => ({ ...prev, group_access_mode: e.target.value as GroupAccessModeType }))}
+                            onChange={(e) => {
+                              const mode = e.target.value as GroupAccessModeType;
+                              setPkgFormData(prev => ({
+                                ...prev,
+                                group_access_mode: mode,
+                                price: mode === 'FREE_ALL_USERS' ? 0 : prev.price,
+                              }));
+                            }}
                             className="w-full h-10 rounded-md border border-input bg-card px-3 text-sm"
                           >
                             <option value="TICKET_ONLY">Wajib Beli Tiket (Semua User)</option>
+                            <option value="FREE_ALL_USERS">Gratis untuk Semua User (Cukup Register)</option>
                             <option value="INCLUDED_IN_MEMBERSHIP">Gratis untuk Member Program Ini</option>
                             <option value="MEMBER_DISCOUNT">Diskon Khusus Member Program</option>
                           </select>
@@ -1921,10 +1929,18 @@ export default function AdminTryoutManagementPage() {
                               <select
                                 id="edit_group_access"
                                 value={editPkgFormData.group_access_mode}
-                                onChange={(e) => setEditPkgFormData(prev => ({ ...prev, group_access_mode: e.target.value as GroupAccessModeType }))}
+                                onChange={(e) => {
+                                  const mode = e.target.value as GroupAccessModeType;
+                                  setEditPkgFormData(prev => ({
+                                    ...prev,
+                                    group_access_mode: mode,
+                                    price: mode === 'FREE_ALL_USERS' ? 0 : prev.price,
+                                  }));
+                                }}
                                 className="w-full h-10 rounded-md border border-input bg-card px-3 text-sm"
                               >
                                 <option value="TICKET_ONLY">Wajib Beli Tiket (Semua User)</option>
+                                <option value="FREE_ALL_USERS">Gratis untuk Semua User (Cukup Register)</option>
                                 <option value="INCLUDED_IN_MEMBERSHIP">Gratis untuk Member Program Ini</option>
                                 <option value="MEMBER_DISCOUNT">Diskon Khusus Member Program</option>
                               </select>
