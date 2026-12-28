@@ -79,7 +79,7 @@ export async function POST(req: NextRequest) {
 
     // 3. Parse payment choices from request body & resolve admin-configured payment mode
     const body = await req.json().catch(() => ({}));
-    const { paymentType: rawPaymentType, bank, duitkuMethod, voucherCode, packageId, planId } = body;
+    const { paymentType: rawPaymentType, bank, duitkuMethod, voucherCode, packageId, planId, sessionId } = body;
 
     let paymentMode = getPaymentMode();
     try {
@@ -166,6 +166,71 @@ export async function POST(req: NextRequest) {
 
       if (!pkg.price || pkg.price <= 0) {
         return NextResponse.json({ error: 'This package is free and does not require payment' }, { status: 400 });
+      }
+
+      const maxParticipants = Number(pkg.max_participants || 0);
+      if (pkg.category === 'KELOMPOK') {
+        const { data: alreadyEnrolled } = await supabaseAdmin
+          .from('package_enrollments')
+          .select('id')
+          .eq('user_id', user.id)
+          .eq('package_id', packageId)
+          .maybeSingle();
+
+        if (!alreadyEnrolled) {
+          try {
+            const { data: pkgSessions } = await supabaseAdmin
+              .from('package_sessions')
+              .select('id, name, end_time, max_participants')
+              .eq('package_id', packageId);
+
+            if (pkgSessions && pkgSessions.length > 0) {
+              const targetSessId = typeof sessionId === 'string' ? sessionId.trim() : '';
+              const chosenSession = pkgSessions.find((s) => s.id === targetSessId);
+              if (!chosenSession) {
+                return NextResponse.json(
+                  { error: 'Silakan pilih sesi jadwal ujian yang valid sebelum checkout.' },
+                  { status: 400 }
+                );
+              }
+              if (chosenSession.end_time && new Date() > new Date(chosenSession.end_time)) {
+                return NextResponse.json(
+                  { error: `Pendaftaran untuk ${chosenSession.name} sudah ditutup.` },
+                  { status: 400 }
+                );
+              }
+              const sessMax = Number(chosenSession.max_participants || 0);
+              if (sessMax > 0) {
+                const { count: sessCount } = await supabaseAdmin
+                  .from('package_enrollments')
+                  .select('*', { count: 'exact', head: true })
+                  .eq('session_id', chosenSession.id);
+                if ((sessCount || 0) >= sessMax) {
+                  return NextResponse.json(
+                    { error: `Maaf, kuota peserta untuk ${chosenSession.name} (${sessMax} orang) sudah penuh.` },
+                    { status: 400 }
+                  );
+                }
+              }
+            }
+          } catch {
+            // Ignore silently if package_sessions table has not been migrated yet
+          }
+
+          if (maxParticipants > 0) {
+            const { count: enrolledCount } = await supabaseAdmin
+              .from('package_enrollments')
+              .select('*', { count: 'exact', head: true })
+              .eq('package_id', packageId);
+
+            if ((enrolledCount || 0) >= maxParticipants) {
+              return NextResponse.json(
+                { error: `Maaf, kuota peserta (${maxParticipants} orang) untuk tryout kelompok ini sudah penuh.` },
+                { status: 400 }
+              );
+            }
+          }
+        }
       }
 
       baseAmount = pkg.price;
@@ -408,6 +473,10 @@ export async function POST(req: NextRequest) {
       transaction_fee: pricing.transactionFee,
     };
 
+    if (packageId && typeof sessionId === 'string' && sessionId.trim()) {
+      baseDiscountDetail.session_id = sessionId.trim();
+    }
+
     if (effectivePaymentType === 'manual_transfer' && pricing.totalAmount > 0) {
       baseDiscountDetail.unique_code = uniqueCode;
       baseDiscountDetail.manual_account = MANUAL_MANDIRI_ACCOUNT;
@@ -423,6 +492,10 @@ export async function POST(req: NextRequest) {
       payment_method: paymentMethodLabel,
       voucher_code: appliedVoucherCode,
     };
+
+    if (packageId && typeof sessionId === 'string' && sessionId.trim()) {
+      baseDiscountDetail.session_id = sessionId.trim();
+    }
 
     if (effectivePaymentType === 'manual_transfer' && pricing.totalAmount > 0) {
       insertPayload.payment_detail = MANUAL_MANDIRI_ACCOUNT.accountNumber;

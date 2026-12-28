@@ -477,12 +477,21 @@ export async function activateTransactionFulfillment(params: {
       .maybeSingle();
 
     if (!existingEnroll) {
+      const sessionId =
+        typeof transaction.discount_detail?.session_id === 'string' && transaction.discount_detail.session_id
+          ? transaction.discount_detail.session_id
+          : null;
+      const enrollPayload: Record<string, unknown> = {
+        user_id: transaction.user_id,
+        package_id: transaction.package_id,
+      };
+      if (sessionId) {
+        enrollPayload.session_id = sessionId;
+      }
+
       const { error: enrollError } = await supabaseAdmin
         .from('package_enrollments')
-        .insert({
-          user_id: transaction.user_id,
-          package_id: transaction.package_id,
-        });
+        .insert(enrollPayload);
 
       if (enrollError) {
         throw new Error(`Failed to enroll user in package: ${enrollError.message}`);

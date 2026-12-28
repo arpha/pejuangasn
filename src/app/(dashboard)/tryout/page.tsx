@@ -12,7 +12,7 @@ import { useProgramAccess } from '@/hooks/useProgramAccess';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardDescription, CardFooter, CardHeader, CardTitle } from '@/components/ui/card';
 import { Tabs, TabsList, TabsTrigger, TabsContent } from '@/components/ui/tabs';
-import { Package } from '@/types';
+import { Package, PackageSession } from '@/types';
 
 // Fallback packages if DB is empty/fails
 const fallbackPackages: Package[] = [
@@ -70,20 +70,58 @@ export default function TryoutsPage() {
     },
   });
 
-  // Fetch user enrollments for Tryout Kelompok
-  const { data: enrollments = [], refetch: refetchEnrollments } = useQuery<string[]>({
+  // Fetch user enrollments for Tryout Kelompok (including selected session_id)
+  const { data: enrollmentRows = [], refetch: refetchEnrollments } = useQuery<
+    Array<{ package_id: string; session_id?: string | null }>
+  >({
     queryKey: ['user-enrollments', profile?.id],
     queryFn: async () => {
       if (!profile?.id) return [];
       const { data, error } = await supabase
         .from('package_enrollments')
-        .select('package_id')
+        .select('package_id, session_id')
         .eq('user_id', profile.id);
-      if (error) throw error;
-      return (data || []).map((e: any) => e.package_id) as string[];
+      if (error) {
+        const fallback = await supabase
+          .from('package_enrollments')
+          .select('package_id')
+          .eq('user_id', profile.id);
+        if (fallback.error) throw fallback.error;
+        return (fallback.data || []).map((e) => ({ package_id: e.package_id, session_id: null }));
+      }
+      return (data || []) as Array<{ package_id: string; session_id?: string | null }>;
     },
     enabled: !!profile?.id,
   });
+  const enrollments = enrollmentRows.map((e) => e.package_id);
+  const enrollmentSessionByPkg = new Map<string, string>(
+    enrollmentRows
+      .filter((e) => Boolean(e.session_id))
+      .map((e) => [e.package_id, e.session_id as string])
+  );
+
+  // Fetch multi-session schedules for KELOMPOK packages
+  const { data: allPackageSessions = [] } = useQuery<PackageSession[]>({
+    queryKey: ['all-package-sessions'],
+    queryFn: async () => {
+      const { data, error } = await supabase
+        .from('package_sessions')
+        .select('*')
+        .order('sort_order', { ascending: true })
+        .order('start_time', { ascending: true });
+      if (error) return [];
+      return (data || []) as PackageSession[];
+    },
+  });
+
+  const sessionsByPkg = new Map<string, PackageSession[]>();
+  for (const s of allPackageSessions) {
+    const list = sessionsByPkg.get(s.package_id) || [];
+    list.push(s);
+    sessionsByPkg.set(s.package_id, list);
+  }
+
+  const [selectedSessionByPkg, setSelectedSessionByPkg] = useState<Record<string, string>>({});
 
   // Fetch user attempts to check completed status
   const { data: userAttempts = [] } = useQuery<any[]>({
@@ -100,9 +138,25 @@ export default function TryoutsPage() {
     enabled: !!profile?.id,
   });
 
+  // Fetch total enrolled count per KELOMPOK package & per session
+  const { data: kelompokCountsData, refetch: refetchKelompokCounts } = useQuery<{
+    counts: Record<string, number>;
+    sessionCounts?: Record<string, number>;
+  }>({
+    queryKey: ['kelompok-enrollment-counts'],
+    queryFn: async () => {
+      const res = await fetch('/api/tryout/kelompok-counts', { cache: 'no-store' });
+      if (!res.ok) return { counts: {}, sessionCounts: {} };
+      return res.json();
+    },
+    staleTime: 15000,
+  });
+  const kelompokCounts = kelompokCountsData?.counts || {};
+  const sessionCounts = kelompokCountsData?.sessionCounts || {};
+
   // Enroll in Tryout Kelompok mutation
   const enrollMutation = useMutation({
-    mutationFn: async (pkg: Package) => {
+    mutationFn: async ({ pkg, sessionId }: { pkg: Package; sessionId?: string }) => {
       if (!profile?.id) throw new Error('Anda harus login terlebih dahulu.');
 
       const confirmJoin = window.confirm(
@@ -110,20 +164,35 @@ export default function TryoutsPage() {
           ? `Aktifkan tiket gratis (termasuk dalam paket keanggotaan Anda) untuk "${pkg.title}"?`
           : `Apakah Anda yakin ingin mendaftar secara gratis untuk "${pkg.title}"?`
       );
-      if (!confirmJoin) return;
+      if (!confirmJoin) return false;
 
-      const { error } = await supabase
-        .from('package_enrollments')
-        .insert({
-          user_id: profile.id,
-          package_id: pkg.id,
-        });
+      const {
+        data: { session },
+      } = await supabase.auth.getSession();
+      if (!session?.access_token) {
+        throw new Error('Sesi login tidak ditemukan, silakan login ulang.');
+      }
 
-      if (error) throw error;
+      const res = await fetch('/api/tryout/enroll', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${session.access_token}`,
+        },
+        body: JSON.stringify({ packageId: pkg.id, sessionId: sessionId || undefined }),
+      });
+
+      const json = await res.json();
+      if (!res.ok) {
+        throw new Error(json.error || 'Gagal mendaftar tryout kelompok');
+      }
+      return true;
     },
-    onSuccess: () => {
+    onSuccess: (enrolled) => {
+      if (!enrolled) return;
       toast.success('Pendaftaran berhasil! Tiket Anda telah aktif.');
       refetchEnrollments();
+      refetchKelompokCounts();
     },
     onError: (err: any) => {
       toast.error('Gagal mendaftar: ' + err.message);
@@ -134,6 +203,33 @@ export default function TryoutsPage() {
     if (!profile?.id) {
       toast.error('Anda harus login terlebih dahulu.');
       router.push('/login');
+      return;
+    }
+
+    const pkgSessions = sessionsByPkg.get(pkg.id) || [];
+    const chosenSessionId = selectedSessionByPkg[pkg.id] || '';
+    if (pkgSessions.length > 0) {
+      const chosenSess = pkgSessions.find((s) => s.id === chosenSessionId);
+      if (!chosenSess) {
+        toast.error('Silakan pilih salah satu sesi jadwal ujian terlebih dahulu.');
+        return;
+      }
+      const sessMax = Number(chosenSess.max_participants || 0);
+      const sessEnrolled = sessionCounts[chosenSess.id] || 0;
+      if (sessMax > 0 && sessEnrolled >= sessMax) {
+        toast.error(`Kuota untuk ${chosenSess.name} sudah penuh. Silakan pilih sesi lain.`);
+        return;
+      }
+      if (chosenSess.end_time && new Date() > new Date(chosenSess.end_time)) {
+        toast.error(`Sesi ${chosenSess.name} sudah berakhir.`);
+        return;
+      }
+    }
+
+    const maxQuota = Number(pkg.max_participants || 0);
+    const currentCount = kelompokCounts[pkg.id] || 0;
+    if (maxQuota > 0 && currentCount >= maxQuota) {
+      toast.error(`Kuota peserta (${maxQuota} orang) untuk tryout kelompok ini sudah penuh.`);
       return;
     }
 
@@ -153,10 +249,11 @@ export default function TryoutsPage() {
         `Apakah Anda yakin ingin membeli tiket pendaftaran untuk "${pkg.title}" seharga ${new Intl.NumberFormat('id-ID', { style: 'currency', currency: 'IDR', minimumFractionDigits: 0 }).format(effectivePrice)}?`
       );
       if (confirmJoin) {
-        router.push(`/profil?tab=paket&checkoutPackageId=${pkg.id}`);
+        const sessionParam = chosenSessionId ? `&checkoutSessionId=${encodeURIComponent(chosenSessionId)}` : '';
+        router.push(`/profil?tab=paket&checkoutPackageId=${pkg.id}${sessionParam}`);
       }
     } else {
-      enrollMutation.mutate(pkg);
+      enrollMutation.mutate({ pkg, sessionId: chosenSessionId || undefined });
     }
   };
 
@@ -209,16 +306,33 @@ export default function TryoutsPage() {
     const hasAccess = canAccessProgram(pack.program_id);
     const isEnrolled = enrollments.includes(pack.id) || (isKelompok && pack.group_access_mode === 'INCLUDED_IN_MEMBERSHIP' && hasAccess);
     const isLocked = !isKelompok && !hasAccess;
+    const maxQuota = Number(pack.max_participants || 0);
+    const enrolledCount = kelompokCounts[pack.id] || 0;
+    const isQuotaFull = isKelompok && maxQuota > 0 && enrolledCount >= maxQuota;
     const programInfo = pack.program_id ? programsById.get(pack.program_id) : undefined;
 
     const existingAttempt = userAttempts.find((a: any) => a.exam_id === pack.id);
     const isFinished = existingAttempt && existingAttempt.status !== 'IN_PROGRESS';
     const isInProgress = existingAttempt && existingAttempt.status === 'IN_PROGRESS';
 
-    // Kelompok schedule logic
+    const pkgSessions = isKelompok ? sessionsByPkg.get(pack.id) || [] : [];
+    const enrolledSessionId = enrollmentSessionByPkg.get(pack.id);
+    const enrolledSession = enrolledSessionId
+      ? pkgSessions.find((s) => s.id === enrolledSessionId) || null
+      : null;
+
+    // Kelompok schedule logic (use enrolled session schedule when multi-session is active)
     const now = new Date();
-    const startTime = pack.start_time ? new Date(pack.start_time) : null;
-    const endTime = pack.end_time ? new Date(pack.end_time) : null;
+    const startTime = enrolledSession?.start_time
+      ? new Date(enrolledSession.start_time)
+      : pack.start_time
+        ? new Date(pack.start_time)
+        : null;
+    const endTime = enrolledSession?.end_time
+      ? new Date(enrolledSession.end_time)
+      : pack.end_time
+        ? new Date(pack.end_time)
+        : null;
     
     let scheduleStatus: 'NOT_STARTED' | 'ACTIVE' | 'ENDED' = 'ACTIVE';
     if (isKelompok && startTime && endTime) {
@@ -314,6 +428,78 @@ export default function TryoutsPage() {
             </div>
           </div>
 
+          {/* Multi-Session Picker (before enrollment) or Enrolled Session Badge */}
+          {isKelompok && pkgSessions.length > 0 && !isEnrolled && (
+            <div className="space-y-2 p-3.5 rounded-2xl border border-amber-500/25 bg-amber-500/[0.03]">
+              <p className="text-[11px] font-extrabold uppercase tracking-wider text-amber-600 dark:text-amber-400">
+                Pilih Sesi Jadwal Ujian ({pkgSessions.length} Gelombang)
+              </p>
+              <div className="space-y-2">
+                {pkgSessions.map((sess) => {
+                  const sCount = sessionCounts[sess.id] || 0;
+                  const sMax = Number(sess.max_participants || 0);
+                  const sFull = sMax > 0 && sCount >= sMax;
+                  const sEnded = sess.end_time ? now > new Date(sess.end_time) : false;
+                  const isDisabled = sFull || sEnded;
+                  const isPicked = selectedSessionByPkg[pack.id] === sess.id;
+
+                  return (
+                    <button
+                      key={sess.id}
+                      type="button"
+                      disabled={isDisabled}
+                      onClick={() =>
+                        setSelectedSessionByPkg((prev) => ({ ...prev, [pack.id]: sess.id }))
+                      }
+                      className={`w-full text-left p-2.5 rounded-xl border text-xs transition-all flex items-center justify-between gap-2 ${
+                        isDisabled
+                          ? 'opacity-50 cursor-not-allowed bg-muted/30 border-border'
+                          : isPicked
+                            ? 'border-amber-500 bg-amber-500/15 ring-1 ring-amber-500/30 cursor-pointer'
+                            : 'border-border bg-background/70 hover:border-amber-500/50 cursor-pointer'
+                      }`}
+                    >
+                      <div className="min-w-0">
+                        <p className="font-extrabold text-foreground truncate">{sess.name}</p>
+                        <p className="text-[10px] text-muted-foreground">
+                          {new Date(sess.start_time).toLocaleString('id-ID', {
+                            dateStyle: 'medium',
+                            timeStyle: 'short',
+                          })}{' '}
+                          —{' '}
+                          {new Date(sess.end_time).toLocaleString('id-ID', {
+                            timeStyle: 'short',
+                          })}
+                        </p>
+                      </div>
+                      <span
+                        className={`text-[10px] font-black px-2 py-0.5 rounded-full shrink-0 ${
+                          sFull || sEnded
+                            ? 'bg-rose-500/15 text-rose-500'
+                            : 'bg-emerald-500/15 text-emerald-600 dark:text-emerald-400'
+                        }`}
+                      >
+                        {sEnded
+                          ? 'Selesai'
+                          : sFull
+                            ? 'Penuh'
+                            : sMax > 0
+                              ? `${sCount}/${sMax}`
+                              : `${sCount} Peserta`}
+                      </span>
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+          )}
+
+          {isKelompok && enrolledSession && (
+            <div className="text-xs px-3.5 py-2 rounded-xl border border-emerald-500/30 bg-emerald-500/10 text-emerald-700 dark:text-emerald-300 font-bold">
+              Sesi Terdaftar: {enrolledSession.name}
+            </div>
+          )}
+
           {/* Scheduling display for Kelompok */}
           {isKelompok && startTime && endTime && (
             <div className={`text-xs space-y-2 p-4 rounded-2xl border ${
@@ -355,6 +541,22 @@ export default function TryoutsPage() {
                   <div className="text-[11px] font-bold"><span className="text-muted-foreground font-medium">Selesai:</span> {endTime.toLocaleString('id-ID', { dateStyle: 'medium', timeStyle: 'short' }).replace(/\./g, ':')}</div>
                 </div>
               </div>
+              {maxQuota > 0 && (
+                <div className="pt-2 border-t border-border/60 flex items-center justify-between text-[11px]">
+                  <span className="text-muted-foreground font-medium">Kuota Peserta:</span>
+                  <span className={`font-black ${isQuotaFull ? 'text-rose-500' : 'text-foreground'}`}>
+                    {enrolledCount} / {maxQuota} {isQuotaFull ? '(Penuh)' : 'Terdaftar'}
+                  </span>
+                </div>
+              )}
+            </div>
+          )}
+          {isKelompok && (!startTime || !endTime) && maxQuota > 0 && (
+            <div className="text-xs p-3 rounded-xl border border-border bg-muted/20 flex items-center justify-between">
+              <span className="text-muted-foreground font-medium">Kuota Peserta:</span>
+              <span className={`font-black ${isQuotaFull ? 'text-rose-500' : 'text-foreground'}`}>
+                {enrolledCount} / {maxQuota} {isQuotaFull ? '(Penuh)' : 'Terdaftar'}
+              </span>
             </div>
           )}
         </CardContent>
@@ -372,11 +574,19 @@ export default function TryoutsPage() {
           {isKelompok && !isEnrolled ? (
             <Button
               onClick={() => handleEnrollOrPurchase(pack)}
-              disabled={enrollMutation.isPending}
-              className="flex-1 bg-indigo-600 hover:bg-indigo-700 text-white font-bold h-11 flex items-center justify-center gap-2 rounded-xl shadow-sm"
+              disabled={enrollMutation.isPending || isQuotaFull || scheduleStatus === 'ENDED'}
+              className={`flex-1 font-bold h-11 flex items-center justify-center gap-2 rounded-xl shadow-sm ${
+                isQuotaFull || scheduleStatus === 'ENDED'
+                  ? 'bg-muted text-muted-foreground cursor-not-allowed'
+                  : 'bg-indigo-600 hover:bg-indigo-700 text-white'
+              }`}
             >
               {enrollMutation.isPending ? (
                 'Memproses...'
+              ) : isQuotaFull ? (
+                'Kuota Penuh'
+              ) : scheduleStatus === 'ENDED' ? (
+                'Pendaftaran Ditutup'
               ) : (
                 <>
                   <DollarSign className="h-4 w-4" /> Daftar / Beli Tiket

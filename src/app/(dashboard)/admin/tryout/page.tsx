@@ -31,6 +31,7 @@ import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Tabs, TabsList, TabsTrigger, TabsContent } from '@/components/ui/tabs';
 import type { GroupAccessModeType, Package, Question, ScoringModeType } from '@/types';
+import AdminPackageSessionsCard from '@/components/AdminPackageSessionsCard';
 
 interface ExamQuestionRelation {
   id: string;
@@ -66,6 +67,7 @@ export default function AdminTryoutManagementPage() {
     passing_tkp: 166,
     start_time: '',
     end_time: '',
+    max_participants: '',
     price: 0,
     twk_mudah: 5,
     twk_sedang: 20,
@@ -97,6 +99,7 @@ export default function AdminTryoutManagementPage() {
     passing_tkp: 166,
     start_time: '',
     end_time: '',
+    max_participants: '',
     price: 0,
     twk_mudah: 0,
     twk_sedang: 0,
@@ -277,6 +280,7 @@ export default function AdminTryoutManagementPage() {
         passing_tkp: selectedPkg.passing_tkp,
         start_time: selectedPkg.start_time ? formatToDatetimeLocal(selectedPkg.start_time) : '',
         end_time: selectedPkg.end_time ? formatToDatetimeLocal(selectedPkg.end_time) : '',
+        max_participants: selectedPkg.max_participants ? String(selectedPkg.max_participants) : '',
         price: selectedPkg.price || 0,
         twk_mudah: selectedPkg.twk_mudah || 0,
         twk_sedang: selectedPkg.twk_sedang || 0,
@@ -476,6 +480,10 @@ export default function AdminTryoutManagementPage() {
           passing_tkp: pkgFormData.passing_tkp,
           start_time: pkgFormData.category === 'KELOMPOK' && pkgFormData.start_time ? new Date(pkgFormData.start_time).toISOString() : null,
           end_time: pkgFormData.category === 'KELOMPOK' && pkgFormData.end_time ? new Date(pkgFormData.end_time).toISOString() : null,
+          max_participants:
+            pkgFormData.category === 'KELOMPOK' && Number(pkgFormData.max_participants) > 0
+              ? Math.floor(Number(pkgFormData.max_participants))
+              : null,
           price: pkgFormData.category === 'KELOMPOK' ? pkgFormData.price : 0,
           twk_mudah: isMandiri && isSkdScoring ? (pkgFormData.twk_mudah || 0) : 0,
           twk_sedang: isMandiri && isSkdScoring ? (pkgFormData.twk_sedang || 0) : 0,
@@ -582,6 +590,10 @@ export default function AdminTryoutManagementPage() {
           passing_tkp: editPkgFormData.passing_tkp,
           start_time: editPkgFormData.category === 'KELOMPOK' && editPkgFormData.start_time ? new Date(editPkgFormData.start_time).toISOString() : null,
           end_time: editPkgFormData.category === 'KELOMPOK' && editPkgFormData.end_time ? new Date(editPkgFormData.end_time).toISOString() : null,
+          max_participants:
+            editPkgFormData.category === 'KELOMPOK' && Number(editPkgFormData.max_participants) > 0
+              ? Math.floor(Number(editPkgFormData.max_participants))
+              : null,
           price: editPkgFormData.category === 'KELOMPOK' ? editPkgFormData.price : 0,
           twk_mudah: isMandiri && isSkdScoring ? (editPkgFormData.twk_mudah || 0) : 0,
           twk_sedang: isMandiri && isSkdScoring ? (editPkgFormData.twk_sedang || 0) : 0,
@@ -1139,6 +1151,19 @@ export default function AdminTryoutManagementPage() {
                             />
                           </div>
                         )}
+
+                        <div className="space-y-1.5 md:col-span-2">
+                          <Label htmlFor="new_max_participants" className="text-xs font-bold text-muted-foreground">Kuota Maksimal Peserta (Opsional)</Label>
+                          <Input
+                            id="new_max_participants"
+                            type="number"
+                            min="1"
+                            placeholder="Kosongkan jika tanpa batas kuota"
+                            value={pkgFormData.max_participants}
+                            onChange={(e) => setPkgFormData(prev => ({ ...prev, max_participants: e.target.value }))}
+                            className="bg-muted/30 border-border h-10"
+                          />
+                        </div>
                       </>
                     )}
 
@@ -1917,6 +1942,19 @@ export default function AdminTryoutManagementPage() {
                                 />
                               </div>
                             )}
+
+                            <div className="space-y-1.5 md:col-span-2">
+                              <Label htmlFor="edit_max_participants" className="text-xs font-bold text-muted-foreground">Kuota Maksimal Peserta (Opsional)</Label>
+                              <Input
+                                id="edit_max_participants"
+                                type="number"
+                                min="1"
+                                placeholder="Kosongkan jika tanpa batas kuota"
+                                value={editPkgFormData.max_participants}
+                                onChange={(e) => setEditPkgFormData(prev => ({ ...prev, max_participants: e.target.value }))}
+                                className="bg-muted/30 border-border h-10"
+                              />
+                            </div>
                           </>
                         )}
 
@@ -2215,6 +2253,13 @@ export default function AdminTryoutManagementPage() {
                       )}
 
                     </div>
+
+                    {selectedPkg.category === 'KELOMPOK' && (
+                      <AdminPackageSessionsCard
+                        packageId={selectedPkg.id}
+                        onSessionsChanged={() => refetchPkg()}
+                      />
+                    )}
                   </CardContent>
                 )}
               </Card>

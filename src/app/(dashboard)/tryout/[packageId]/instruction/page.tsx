@@ -7,7 +7,7 @@ import { ArrowLeft, Loader2, Play, AlertTriangle } from 'lucide-react';
 import { toast } from 'sonner';
 
 import { supabase } from '@/lib/supabase';
-import { pickBalancedQuestionsBySubCategory } from '@/lib/question-randomizer';
+import { pickBalancedQuestionsBySubCategory, shuffleArray } from '@/lib/question-randomizer';
 import { useAuthStore } from '@/store/useAuthStore';
 import { useProgramAccess } from '@/hooks/useProgramAccess';
 import { useExamStore } from '@/store/useExamStore';
@@ -204,7 +204,7 @@ export default function ExamInstructionPage() {
         return;
       }
     } else {
-      // 1. Enrollment check (or INCLUDED_IN_MEMBERSHIP)
+      // 1. Enrollment check (or INCLUDED_IN_MEMBERSHIP) + multi-session schedule check
       const isIncludedMember = examPackage.group_access_mode === 'INCLUDED_IN_MEMBERSHIP' && hasProgramAccess;
       if (!isEnrolled && !isIncludedMember) {
         toast.error('Anda harus mendaftar/membeli tiket terlebih dahulu untuk mengikuti tryout kelompok ini.');
@@ -220,10 +220,35 @@ export default function ExamInstructionPage() {
         return;
       }
 
-      // 3. Schedule check
+      // 3. Schedule check (prefer enrolled session schedule if multi-session is configured)
       const now = new Date();
-      const startTime = examPackage.start_time ? new Date(examPackage.start_time) : null;
-      const endTime = examPackage.end_time ? new Date(examPackage.end_time) : null;
+      let startTime = examPackage.start_time ? new Date(examPackage.start_time) : null;
+      let endTime = examPackage.end_time ? new Date(examPackage.end_time) : null;
+
+      if (isEnrolled && profile?.id) {
+        try {
+          const { data: enrollRow } = await supabase
+            .from('package_enrollments')
+            .select('session_id')
+            .eq('user_id', profile.id)
+            .eq('package_id', examPackage.id)
+            .maybeSingle();
+
+          if (enrollRow?.session_id) {
+            const { data: sessRow } = await supabase
+              .from('package_sessions')
+              .select('start_time, end_time')
+              .eq('id', enrollRow.session_id)
+              .maybeSingle();
+            if (sessRow?.start_time && sessRow?.end_time) {
+              startTime = new Date(sessRow.start_time);
+              endTime = new Date(sessRow.end_time);
+            }
+          }
+        } catch {
+          // Fallback to parent package schedule
+        }
+      }
 
       if (startTime && now < startTime) {
         toast.error(`Sesi ujian belum dibuka. Jadwal pengerjaan dimulai pada ${startTime.toLocaleString('id-ID')}`);
@@ -451,9 +476,11 @@ export default function ExamInstructionPage() {
           .order('order_index', { ascending: true });
 
         if (qError || !qJunction || qJunction.length === 0) {
-          questionsList = fallbackQuestions;
+          questionsList = shuffleArray(fallbackQuestions);
         } else {
-          questionsList = qJunction.map((q) => (q as unknown as { questions: Question }).questions);
+          questionsList = shuffleArray(
+            qJunction.map((q) => (q as unknown as { questions: Question }).questions)
+          );
         }
       }
 

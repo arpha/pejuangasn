@@ -149,6 +149,37 @@ export default function ExamResultPage() {
     enabled: !!attemptId,
   });
 
+  const { data: packageSessions = [] } = useQuery<Array<{ end_time: string }>>({
+    queryKey: ['result-package-sessions', packageId],
+    queryFn: async () => {
+      const { data, error } = await supabase
+        .from('package_sessions')
+        .select('end_time')
+        .eq('package_id', packageId);
+      if (error) return [];
+      return data || [];
+    },
+    enabled: attemptData?.packages?.category === 'KELOMPOK',
+  });
+
+  const latestKelompokEndMs = (() => {
+    if (attemptData?.packages?.category !== 'KELOMPOK') return null;
+    const sessionEnds = packageSessions
+      .map((s) => (s.end_time ? new Date(s.end_time).getTime() : 0))
+      .filter((t) => t > 0);
+    const pkgEnd = attemptData?.packages?.end_time
+      ? new Date(attemptData.packages.end_time).getTime()
+      : 0;
+    const allEnds = pkgEnd > 0 ? [...sessionEnds, pkgEnd] : sessionEnds;
+    return allEnds.length > 0 ? Math.max(...allEnds) : null;
+  })();
+
+  const isExplanationEmbargoed = Boolean(
+    attemptData?.packages?.category === 'KELOMPOK' &&
+      latestKelompokEndMs !== null &&
+      Date.now() < latestKelompokEndMs
+  );
+
   // Fetch Questions and User Answers
   const { data: questionsAndAnswers, isLoading: isLoadingQa } = useQuery<{
     questions: Question[];
@@ -865,10 +896,28 @@ export default function ExamResultPage() {
       {/* Review Soal & Pembahasan Section */}
       <div className="space-y-6">
         <div>
-          <h2 className="text-xl font-bold text-foreground">Review Soal & Pembahasan</h2>
+          <h2 className="text-xl font-bold text-foreground">Review Soal &amp; Pembahasan</h2>
           <p className="text-muted-foreground text-sm">Evaluasi kelemahan Anda dengan mempelajari pembahasan kunci jawaban di bawah ini.</p>
         </div>
 
+        {isExplanationEmbargoed && latestKelompokEndMs ? (
+          <Card className="bg-amber-500/5 border-amber-500/30">
+            <CardContent className="p-6 text-center space-y-2">
+              <p className="text-sm font-extrabold text-amber-600 dark:text-amber-400">
+                Pembahasan &amp; Kunci Jawaban Ditahan Sementara
+              </p>
+              <p className="text-xs sm:text-sm text-muted-foreground max-w-xl mx-auto leading-relaxed">
+                Untuk menjaga keadilan antar sesi Tryout Kelompok, pembahasan dan kunci jawaban akan dibuka otomatis setelah seluruh sesi selesai pada{' '}
+                <strong className="text-foreground">
+                  {new Date(latestKelompokEndMs).toLocaleString('id-ID', {
+                    dateStyle: 'full',
+                    timeStyle: 'short',
+                  })} WIB
+                </strong>.
+              </p>
+            </CardContent>
+          </Card>
+        ) : (
         <Tabs defaultValue="ALL" onValueChange={setActiveFilterTab} className="w-full">
           <TabsList className="bg-muted border border-border p-1 rounded-xl w-full sm:w-auto flex-wrap h-auto">
             <TabsTrigger value="ALL" className="rounded-lg font-semibold px-4 py-2 text-xs sm:text-sm">Semua Soal</TabsTrigger>
@@ -1019,6 +1068,7 @@ export default function ExamResultPage() {
             })}
           </TabsContent>
         </Tabs>
+        )}
       </div>
     </div>
   );

@@ -80,6 +80,17 @@ export interface Material {
   created_at: string;
 }
 
+export interface PackageSession {
+  id: string;
+  package_id: string;
+  name: string;
+  start_time: string;
+  end_time: string;
+  max_participants?: number | null;
+  sort_order: number;
+  created_at?: string;
+}
+
 export interface Package {
   id: string;
   title: string;
@@ -98,6 +109,8 @@ export interface Package {
   passing_tkp: number;
   start_time?: string | null;
   end_time?: string | null;
+  max_participants?: number | null;
+  sessions?: PackageSession[];
   price?: number;
   twk_mudah?: number;
   twk_sedang?: number;

@@ -71,6 +71,7 @@ export default function ProfilePage() {
   const router = useRouter();
   const searchParams = useSearchParams();
   const checkoutPackageId = searchParams.get('checkoutPackageId');
+  const checkoutSessionId = searchParams.get('checkoutSessionId');
   const { profile, setProfile } = useAuthStore();
   const [activeTab, setActiveTab] = useState('akun');
   const [copiedCode, setCopiedCode] = useState(false);
@@ -556,6 +557,7 @@ export default function ProfilePage() {
           bank: !isManualPaymentMode && !selectedDuitkuMethod && paymentType === 'bank_transfer' ? selectedBank : undefined,
           voucherCode: appliedVoucher?.code || undefined,
           packageId: checkoutPackageId || undefined,
+          sessionId: checkoutSessionId || undefined,
           planId: !checkoutPackageId && selectedPlan && !isLegacyPlanPlaceholder ? selectedPlan.id : undefined,
         })
       });

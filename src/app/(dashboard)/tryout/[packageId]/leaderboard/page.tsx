@@ -44,6 +44,16 @@ interface LeaderboardEntry {
   duration_seconds: number;
   completed_at: string | null;
   attempt_count: number;
+  session_id?: string | null;
+  session_name?: string | null;
+}
+
+interface LeaderboardSessionInfo {
+  id: string;
+  name: string;
+  start_time: string;
+  end_time: string;
+  max_participants: number | null;
 }
 
 interface TryoutLeaderboardResponse {
@@ -55,6 +65,9 @@ interface TryoutLeaderboardResponse {
     category?: 'MANDIRI' | 'KELOMPOK' | null;
     scoring_mode?: string | null;
   };
+  sessions?: LeaderboardSessionInfo[];
+  isFinal?: boolean;
+  latestEndTime?: string | null;
   stats: {
     total: number;
     highest: number;
@@ -81,11 +94,13 @@ export default function TryoutLeaderboardPage() {
   const packageId = params.packageId as string;
   const { profile } = useAuthStore();
   const [searchQuery, setSearchQuery] = useState('');
+  const [selectedSessionId, setSelectedSessionId] = useState<string>('ALL');
 
   const { data, isLoading, isError } = useQuery<TryoutLeaderboardResponse>({
-    queryKey: ['leaderboard-tryout', packageId],
+    queryKey: ['leaderboard-tryout', packageId, selectedSessionId],
     queryFn: async () => {
-      const res = await fetch(`/api/leaderboard/tryout/${packageId}`);
+      const qs = selectedSessionId !== 'ALL' ? `?sessionId=${encodeURIComponent(selectedSessionId)}` : '';
+      const res = await fetch(`/api/leaderboard/tryout/${packageId}${qs}`);
       const json = await res.json();
       if (!res.ok) {
         throw new Error(json.error || 'Gagal memuat data papan peringkat');
@@ -177,11 +192,51 @@ export default function TryoutLeaderboardPage() {
           <span className="px-2 py-0.5 text-[10px] font-extrabold rounded-full border border-indigo-500/30 bg-indigo-500/10 uppercase">
             {examPackage.category === 'MANDIRI' ? 'Tryout Mandiri' : 'Tryout Kelompok'}
           </span>
+          {examPackage.category === 'KELOMPOK' && (
+            <span
+              className={`px-2.5 py-0.5 text-[10px] font-extrabold rounded-full border uppercase ${
+                data?.isFinal === false
+                  ? 'border-amber-500/30 bg-amber-500/10 text-amber-600 dark:text-amber-400'
+                  : 'border-emerald-500/30 bg-emerald-500/10 text-emerald-600 dark:text-emerald-400'
+              }`}
+            >
+              {data?.isFinal === false ? 'Peringkat Sementara' : 'Peringkat Final'}
+            </span>
+          )}
         </div>
         <h1 className="text-3xl font-extrabold text-foreground tracking-tight">{examPackage.title}</h1>
         <p className="text-muted-foreground text-sm">
-          Papan peringkat terbuka untuk semua peserta — menampilkan <strong>nilai tertinggi</strong> dari setiap pengguna.
+          Papan peringkat terbuka untuk semua peserta — menampilkan <strong>nilai tertinggi</strong> dari setiap pengguna{data?.sessions && data.sessions.length > 0 ? ' (gabungan seluruh sesi)' : ''}.
         </p>
+        {data?.sessions && data.sessions.length > 0 && (
+          <div className="flex flex-wrap items-center gap-2 pt-2">
+            <button
+              type="button"
+              onClick={() => setSelectedSessionId('ALL')}
+              className={`px-3 py-1.5 rounded-xl text-xs font-bold border transition-all cursor-pointer ${
+                selectedSessionId === 'ALL'
+                  ? 'bg-amber-500 text-slate-950 border-amber-500'
+                  : 'bg-card border-border text-muted-foreground hover:text-foreground'
+              }`}
+            >
+              Semua Sesi (Gabungan)
+            </button>
+            {data.sessions.map((s) => (
+              <button
+                key={s.id}
+                type="button"
+                onClick={() => setSelectedSessionId(s.id)}
+                className={`px-3 py-1.5 rounded-xl text-xs font-bold border transition-all cursor-pointer ${
+                  selectedSessionId === s.id
+                    ? 'bg-amber-500 text-slate-950 border-amber-500'
+                    : 'bg-card border-border text-muted-foreground hover:text-foreground'
+                }`}
+              >
+                {s.name}
+              </button>
+            ))}
+          </div>
+        )}
       </div>
 
       {sortedAttempts.length > 0 ? (
@@ -398,6 +453,7 @@ export default function TryoutLeaderboardPage() {
                                 </span>
                                 <span className="text-[10px] text-muted-foreground truncate mt-0.5">
                                   {formatRegion(att.province, att.regency)}
+                                  {att.session_name ? ` • ${att.session_name}` : ''}
                                   {att.attempt_count > 1 && ` • ${att.attempt_count}x percobaan`}
                                 </span>
                               </div>

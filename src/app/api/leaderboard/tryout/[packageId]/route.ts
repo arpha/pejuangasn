@@ -11,7 +11,7 @@ function getDurationSeconds(startedAt?: string | null, completedAt?: string | nu
 }
 
 export async function GET(
-  _req: NextRequest,
+  req: NextRequest,
   context: { params: Promise<{ packageId: string }> }
 ) {
   try {
@@ -20,13 +20,14 @@ export async function GET(
       return NextResponse.json({ error: 'ID paket tidak valid' }, { status: 400 });
     }
 
+    const filterSessionId = (req.nextUrl.searchParams.get('sessionId') || 'ALL').trim();
     const supabaseAdmin = createSupabaseAdminClient();
 
     const [{ data: examPackage, error: pkgError }, { data: attempts, error: attError }] =
       await Promise.all([
         supabaseAdmin
           .from('packages')
-          .select('id, title, description, type, category, scoring_mode, total_questions, duration_minutes, passing_twk, passing_tiu, passing_tkp')
+          .select('id, title, description, type, category, scoring_mode, total_questions, duration_minutes, passing_twk, passing_tiu, passing_tkp, end_time')
           .eq('id', packageId)
           .maybeSingle(),
         supabaseAdmin
@@ -35,6 +36,42 @@ export async function GET(
           .eq('exam_id', packageId)
           .eq('status', 'COMPLETED'),
       ]);
+
+    let sessions: Array<{
+      id: string;
+      name: string;
+      start_time: string;
+      end_time: string;
+      max_participants: number | null;
+    }> = [];
+    const userSessionMap = new Map<string, string>();
+    const sessionNameMap = new Map<string, string>();
+
+    try {
+      const [{ data: sessionRows }, { data: enrollmentRows }] = await Promise.all([
+        supabaseAdmin
+          .from('package_sessions')
+          .select('id, name, start_time, end_time, max_participants')
+          .eq('package_id', packageId)
+          .order('sort_order', { ascending: true })
+          .order('start_time', { ascending: true }),
+        supabaseAdmin
+          .from('package_enrollments')
+          .select('user_id, session_id')
+          .eq('package_id', packageId),
+      ]);
+      sessions = sessionRows || [];
+      for (const s of sessions) {
+        sessionNameMap.set(s.id, s.name);
+      }
+      for (const e of enrollmentRows || []) {
+        if (e.user_id && e.session_id) {
+          userSessionMap.set(e.user_id, e.session_id);
+        }
+      }
+    } catch {
+      // Ignore silently if multi-session columns/table are not migrated yet
+    }
 
     if (pkgError || !examPackage) {
       return NextResponse.json({ error: 'Paket tryout tidak ditemukan' }, { status: 404 });
@@ -61,10 +98,12 @@ export async function GET(
         score_tkp: number;
         score_total: number;
         is_passed: boolean;
-        section_scores: Record<string, any> | null;
+        section_scores: Record<string, unknown> | null;
         duration_seconds: number;
         completed_at: string | null;
         attempt_count: number;
+        session_id: string | null;
+        session_name: string | null;
       }
     >();
 
@@ -72,6 +111,7 @@ export async function GET(
       const durationSeconds = getDurationSeconds(att.started_at, att.completed_at);
       const scoreTotal = Number(att.score_total || 0);
       const prof = Array.isArray(att.profiles) ? att.profiles[0] : att.profiles;
+      const resolvedSessionId = userSessionMap.get(att.user_id) || null;
       const candidate = {
         id: att.id,
         user_id: att.user_id,
@@ -87,6 +127,8 @@ export async function GET(
         duration_seconds: durationSeconds,
         completed_at: att.completed_at || null,
         attempt_count: 1,
+        session_id: resolvedSessionId,
+        session_name: resolvedSessionId ? sessionNameMap.get(resolvedSessionId) || null : null,
       };
 
       const existing = bestByUser.get(att.user_id);
@@ -108,12 +150,31 @@ export async function GET(
       }
     }
 
-    const entries = Array.from(bestByUser.values()).sort((a, b) => {
+    const allEntries = Array.from(bestByUser.values()).sort((a, b) => {
       if (b.score_total !== a.score_total) {
         return b.score_total - a.score_total;
       }
       return a.duration_seconds - b.duration_seconds;
     });
+
+    const entries =
+      filterSessionId && filterSessionId !== 'ALL'
+        ? allEntries.filter((e) => e.session_id === filterSessionId)
+        : allEntries;
+
+    const latestSessionEnd = sessions.reduce<number | null>((maxMs, s) => {
+      const t = s.end_time ? new Date(s.end_time).getTime() : 0;
+      return maxMs === null || t > maxMs ? t : maxMs;
+    }, null);
+    const pkgEndMs = examPackage.end_time ? new Date(examPackage.end_time).getTime() : null;
+    const effectiveEndMs =
+      latestSessionEnd !== null && pkgEndMs !== null
+        ? Math.max(latestSessionEnd, pkgEndMs)
+        : latestSessionEnd ?? pkgEndMs;
+    const isFinal =
+      examPackage.category !== 'KELOMPOK' ||
+      effectiveEndMs === null ||
+      Date.now() >= effectiveEndMs;
 
     const total = entries.length;
     const highest = total > 0 ? entries[0].score_total : 0;
@@ -126,6 +187,9 @@ export async function GET(
 
     return NextResponse.json({
       package: examPackage,
+      sessions,
+      isFinal,
+      latestEndTime: effectiveEndMs ? new Date(effectiveEndMs).toISOString() : null,
       stats: { total, highest, average, passRate },
       entries,
     });
