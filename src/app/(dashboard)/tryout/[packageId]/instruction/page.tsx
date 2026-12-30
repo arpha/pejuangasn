@@ -7,7 +7,11 @@ import { ArrowLeft, Loader2, Play, AlertTriangle } from 'lucide-react';
 import { toast } from 'sonner';
 
 import { supabase } from '@/lib/supabase';
-import { pickBalancedQuestionsBySubCategory, shuffleArray } from '@/lib/question-randomizer';
+import {
+  fetchQuestionsInBatches,
+  pickBalancedQuestionsBySubCategory,
+  shuffleArray,
+} from '@/lib/question-randomizer';
 import { useAuthStore } from '@/store/useAuthStore';
 import { useProgramAccess } from '@/hooks/useProgramAccess';
 import { useExamStore } from '@/store/useExamStore';
@@ -318,12 +322,21 @@ export default function ExamInstructionPage() {
           (examPackage.tkp_mudah || 0) + (examPackage.tkp_sedang || 0) + (examPackage.tkp_sulit || 0);
 
         if (customCategoryCounts && customCategoryCounts.length > 0) {
-          const { data: bankQuestions, error: bankErr } = await supabase.from('questions').select('*');
-          if (!bankErr && bankQuestions && bankQuestions.length > 0) {
+          let bankQuestions: Question[] = [];
+          try {
+            bankQuestions = await fetchQuestionsInBatches<Question>(supabase, {
+              programId: examPackage.program_id,
+              onlyFree: examPackage.type !== 'PREMIUM',
+            });
+          } catch (fetchErr) {
+            console.warn('Batch question fetch failed:', fetchErr);
+          }
+
+          if (bankQuestions.length > 0) {
             const picked: Question[] = [];
             for (const cfg of customCategoryCounts) {
               const pool = bankQuestions.filter((q) => {
-                const matchProgram = !examPackage.program_id || q.program_id === examPackage.program_id;
+                const matchProgram = !examPackage.program_id || !q.program_id || q.program_id === examPackage.program_id;
                 const matchCat = !cfg.category || q.category === cfg.category;
                 const matchDiff = !cfg.difficulty || cfg.difficulty === 'ALL' || q.difficulty === cfg.difficulty;
                 const matchType = examPackage.type === 'PREMIUM' || (q.type || 'FREE') === 'FREE';
@@ -348,32 +361,52 @@ export default function ExamInstructionPage() {
             }
           }
         } else if (totalDifficultyCounts > 0) {
-          const { data: bankQuestions, error: bankErr } = await supabase
-            .from('questions')
-            .select('*');
+          let bankQuestions: Question[] = [];
+          try {
+            bankQuestions = await fetchQuestionsInBatches<Question>(supabase, {
+              programId: examPackage.program_id,
+              onlyFree: examPackage.type !== 'PREMIUM',
+            });
+          } catch (fetchErr) {
+            console.warn('Batch question fetch failed:', fetchErr);
+          }
 
-          if (!bankErr && bankQuestions && bankQuestions.length > 0) {
-            const pickBalanced = (category: string, difficulty: string, count: number) => {
-              const pool = bankQuestions.filter((q) => {
-                const matchesProgram = !examPackage.program_id || q.program_id === examPackage.program_id;
+          if (bankQuestions.length > 0) {
+            const pickedIds = new Set<string>();
+            const pickBalancedWithFallback = (category: string, difficulty: string, count: number) => {
+              if (count <= 0) return [];
+              const basePool = bankQuestions.filter((q) => {
+                if (pickedIds.has(q.id)) return false;
+                const matchesProgram = !examPackage.program_id || !q.program_id || q.program_id === examPackage.program_id;
                 const matchesCategory = q.category === category;
-                const matchesDifficulty = q.difficulty === difficulty;
                 const matchesType = examPackage.type === 'PREMIUM' || (q.type || 'FREE') === 'FREE';
-                return matchesProgram && matchesCategory && matchesDifficulty && matchesType;
+                return matchesProgram && matchesCategory && matchesType;
               });
-              return pickBalancedQuestionsBySubCategory(pool, count);
+
+              const exactPool = basePool.filter((q) => (q.difficulty || 'SEDANG') === difficulty);
+              const selected = pickBalancedQuestionsBySubCategory(exactPool, count);
+              selected.forEach((q) => pickedIds.add(q.id));
+
+              if (selected.length < count) {
+                const remainingPool = basePool.filter((q) => !pickedIds.has(q.id));
+                const extra = pickBalancedQuestionsBySubCategory(remainingPool, count - selected.length);
+                extra.forEach((q) => pickedIds.add(q.id));
+                selected.push(...extra);
+              }
+
+              return selected;
             };
 
             questionsList = [
-              ...pickBalanced('TWK', 'MUDAH', examPackage.twk_mudah || 0),
-              ...pickBalanced('TWK', 'SEDANG', examPackage.twk_sedang || 0),
-              ...pickBalanced('TWK', 'SULIT', examPackage.twk_sulit || 0),
-              ...pickBalanced('TIU', 'MUDAH', examPackage.tiu_mudah || 0),
-              ...pickBalanced('TIU', 'SEDANG', examPackage.tiu_sedang || 0),
-              ...pickBalanced('TIU', 'SULIT', examPackage.tiu_sulit || 0),
-              ...pickBalanced('TKP', 'MUDAH', examPackage.tkp_mudah || 0),
-              ...pickBalanced('TKP', 'SEDANG', examPackage.tkp_sedang || 0),
-              ...pickBalanced('TKP', 'SULIT', examPackage.tkp_sulit || 0),
+              ...pickBalancedWithFallback('TWK', 'MUDAH', examPackage.twk_mudah || 0),
+              ...pickBalancedWithFallback('TWK', 'SEDANG', examPackage.twk_sedang || 0),
+              ...pickBalancedWithFallback('TWK', 'SULIT', examPackage.twk_sulit || 0),
+              ...pickBalancedWithFallback('TIU', 'MUDAH', examPackage.tiu_mudah || 0),
+              ...pickBalancedWithFallback('TIU', 'SEDANG', examPackage.tiu_sedang || 0),
+              ...pickBalancedWithFallback('TIU', 'SULIT', examPackage.tiu_sulit || 0),
+              ...pickBalancedWithFallback('TKP', 'MUDAH', examPackage.tkp_mudah || 0),
+              ...pickBalancedWithFallback('TKP', 'SEDANG', examPackage.tkp_sedang || 0),
+              ...pickBalancedWithFallback('TKP', 'SULIT', examPackage.tkp_sulit || 0),
             ];
           } else {
             try {
