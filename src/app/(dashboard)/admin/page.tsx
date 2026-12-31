@@ -16,7 +16,8 @@ import {
   Ticket,
   Crown,
   Banknote,
-  Film
+  Film,
+  Megaphone
 } from 'lucide-react';
 import { toast } from 'sonner';
 
@@ -347,6 +348,18 @@ export default function AdminDashboardPage() {
             </div>
             <CardTitle className="text-sm font-bold text-foreground group-hover:text-indigo-600 dark:group-hover:text-indigo-400 transition-colors">
               Data Pengguna
+            </CardTitle>
+          </Card>
+        </Link>
+
+        {/* Card 9: WA Broadcast */}
+        <Link href="/admin/broadcast">
+          <Card className="bg-card border-border hover:border-emerald-500/50 hover:shadow-md transition-all flex flex-col items-center justify-center p-6 h-36 cursor-pointer text-center group">
+            <div className="bg-emerald-500/10 dark:bg-emerald-500/20 text-emerald-600 dark:text-emerald-400 p-2.5 rounded-xl mb-2 group-hover:scale-110 transition-transform duration-200 shrink-0">
+              <Megaphone className="h-6 w-6" />
+            </div>
+            <CardTitle className="text-sm font-bold text-foreground group-hover:text-emerald-600 dark:group-hover:text-emerald-400 transition-colors">
+              WA Broadcast
             </CardTitle>
           </Card>
         </Link>
