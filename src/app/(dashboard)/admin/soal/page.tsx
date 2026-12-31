@@ -38,6 +38,7 @@ import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Question } from '@/types';
 import MathText from '@/components/MathText';
+import { normalizeTablesToMarkdown, convertClipboardHtmlTablesToMarkdown } from '@/lib/table-parser';
 import { ShapeBuilder } from '@/components/ShapeBuilder';
 
 
@@ -163,8 +164,11 @@ export default function AdminQuestionsPage() {
       return;
     }
 
+    // Normalize tables (e.g. tab-separated from Word/Excel) into Markdown tables first
+    const normalizedText = normalizeTablesToMarkdown(importText);
+
     // Split by question numbers: e.g. "16. " or "1. " or "100. " at beginning of block
-    const blocks = importText.split(/\n+(?=\d+\.\s+)/);
+    const blocks = normalizedText.split(/\n+(?=\d+\.\s+)/);
     const results: any[] = [];
 
     let sharedPassage = "";
@@ -1850,6 +1854,34 @@ export default function AdminQuestionsPage() {
                 rows={10}
                 value={importText}
                 onChange={(e) => setImportText(e.target.value)}
+                onPaste={(e) => {
+                  const html = e.clipboardData?.getData('text/html');
+                  const plain = e.clipboardData?.getData('text/plain') || '';
+                  let converted: string | null = null;
+
+                  if (html && /<table[\s>]/i.test(html)) {
+                    converted = convertClipboardHtmlTablesToMarkdown(html);
+                  }
+                  if (!converted && plain.includes('\t')) {
+                    const normalized = normalizeTablesToMarkdown(plain);
+                    if (normalized !== plain) {
+                      converted = normalized;
+                    }
+                  }
+
+                  if (converted) {
+                    e.preventDefault();
+                    const el = e.currentTarget;
+                    const start = el.selectionStart ?? importText.length;
+                    const end = el.selectionEnd ?? importText.length;
+                    const nextVal = importText.slice(0, start) + converted + importText.slice(end);
+                    setImportText(nextVal);
+                    requestAnimationFrame(() => {
+                      const pos = start + converted!.length;
+                      el.setSelectionRange(pos, pos);
+                    });
+                  }
+                }}
                 placeholder={importCategory === 'TKP' ? `Contoh format TKP (Sebaran Poin):
 1. Ketika menyelesaikan tugas kelompok yang sulit, sikap saya...
 A. Bekerja sendiri agar lebih cepat selesai
@@ -1906,7 +1938,9 @@ Pembahasan: Dasar negara Indonesia adalah Pancasila.`}
                           <span className="text-[9px] font-black uppercase text-rose-500 bg-rose-500/10 px-1.5 py-0.5 rounded">Error</span>
                         )}
                       </div>
-                      <p className="mt-1 text-foreground font-semibold line-clamp-1">{q.question_text || '(Pertanyaan Kosong)'}</p>
+                      <div className="mt-1.5 text-foreground font-semibold text-xs">
+                        <MathText text={q.question_text || '(Pertanyaan Kosong)'} />
+                      </div>
 
                       {q.isValid ? (
                         <div className="mt-2 grid grid-cols-2 sm:grid-cols-3 md:grid-cols-6 gap-2 text-[10px] text-muted-foreground font-mono">
