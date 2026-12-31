@@ -41,7 +41,7 @@ import { useStudyTracker } from '@/hooks/useStudyTracker';
 export default function LatihanSoalPage() {
   const router = useRouter();
   const { profile } = useAuthStore();
-  const { programs, categoriesByProgram, canAccessProgram, isLoading: isLoadingAccess } = useProgramAccess();
+  const { programs, categoriesByProgram, getSubCategoryNames, canAccessProgram, isLoading: isLoadingAccess } = useProgramAccess();
   const [selectedProgramId, setSelectedProgramId] = useState<string>('');
   const [selectedCategory, setSelectedCategory] = useState<string | null>(null);
   const [selectedSubCategory, setSelectedSubCategory] = useState<string | null>(null);
@@ -99,6 +99,11 @@ export default function LatihanSoalPage() {
   const isSkdProgram = !activeProgram || activeProgram.group_type === 'SKD';
   const programCategories = activeProgram ? (categoriesByProgram.get(activeProgram.id) || []) : [];
   const hasProgramAccess = canAccessProgram(activeProgram?.id);
+  const SUB_CATEGORIES_MAP = {
+    TWK: getSubCategoryNames('TWK', activeProgram?.id),
+    TIU: getSubCategoryNames('TIU', activeProgram?.id),
+    TKP: getSubCategoryNames('TKP', activeProgram?.id),
+  };
 
   // Sync drillCategories when switching between SKD and non-SKD programs
   useEffect(() => {
@@ -411,11 +416,7 @@ export default function LatihanSoalPage() {
     );
   }
 
-  const SUB_CATEGORIES_MAP = {
-    TWK: ['Nasionalisme', 'Integritas', 'Bela Negara', 'Pilar Negara', 'Bahasa Indonesia'],
-    TIU: ['Analogi', 'Silogisme', 'Analitis', 'Berhitung', 'Deret', 'Perbandingan', 'Soal Cerita', 'Analogi Figural', 'Ketidaksamaan Figural', 'Serial Figural'],
-    TKP: ['Pelayanan Publik', 'Jejaring Kerja', 'Sosial Budaya', 'TIK', 'Profesionalisme', 'Anti Radikalisme']
-  };
+  // Dynamic sub-category lists from database (with SKD defaults fallback)
 
   // Render Practice Dashboard
   if (!selectedCategory && !isDrillMode) {

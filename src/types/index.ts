@@ -19,6 +19,14 @@ export interface ProgramCategory {
   sort_order: number;
 }
 
+export interface ProgramSubCategory {
+  id: string;
+  category_id: string;
+  name: string;
+  sort_order: number;
+  created_at?: string;
+}
+
 export interface ScoringSectionConfig {
   category: string;
   label?: string;

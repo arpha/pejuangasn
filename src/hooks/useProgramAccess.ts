@@ -9,7 +9,7 @@ import {
   resolveAccountPlanState,
   type MembershipWithPlanPrograms,
 } from '@/lib/membership';
-import type { Program, ProgramCategory } from '@/types';
+import type { Program, ProgramCategory, ProgramSubCategory } from '@/types';
 
 const DEFAULT_SKD_PROGRAM: Program = {
   id: 'd11d2c25-c1b1-44c5-aeb9-72bff9499701',
@@ -27,6 +27,12 @@ const DEFAULT_SKD_CATEGORIES: ProgramCategory[] = [
   { id: 'cat-tiu', program_id: DEFAULT_SKD_PROGRAM.id, code: 'TIU', name: 'Tes Intelegensia Umum', scoring_type: 'CORRECT_WRONG', default_passing_score: 80, sort_order: 2 },
   { id: 'cat-tkp', program_id: DEFAULT_SKD_PROGRAM.id, code: 'TKP', name: 'Tes Karakteristik Pribadi', scoring_type: 'SCALE_POINTS', default_passing_score: 166, sort_order: 3 },
 ];
+
+const DEFAULT_SUB_CATEGORIES_BY_CODE: Record<string, string[]> = {
+  TWK: ['Pilar Negara', 'Nasionalisme', 'Integritas', 'Bela Negara', 'Bahasa Indonesia'],
+  TIU: ['Analogi', 'Silogisme', 'Analitis', 'Berhitung', 'Deret', 'Perbandingan', 'Soal Cerita', 'Analogi Figural', 'Ketidaksamaan Figural', 'Serial Figural'],
+  TKP: ['Pelayanan Publik', 'Jejaring Kerja', 'Sosial Budaya', 'TIK', 'Profesionalisme', 'Anti Radikalisme'],
+};
 
 export function useProgramAccess() {
   const { profile } = useAuthStore();
@@ -54,6 +60,20 @@ export function useProgramAccess() {
         .order('sort_order', { ascending: true });
       if (error || !data || data.length === 0) return DEFAULT_SKD_CATEGORIES;
       return data as ProgramCategory[];
+    },
+    staleTime: 60 * 1000,
+  });
+
+  const { data: subCategories = [], isLoading: isLoadingSubCategories } = useQuery<ProgramSubCategory[]>({
+    queryKey: ['program-sub-categories'],
+    queryFn: async () => {
+      const { data, error } = await supabase
+        .from('program_sub_categories')
+        .select('*')
+        .order('sort_order', { ascending: true })
+        .order('name', { ascending: true });
+      if (error || !data) return [];
+      return data as ProgramSubCategory[];
     },
     staleTime: 60 * 1000,
   });
@@ -111,6 +131,47 @@ export function useProgramAccess() {
     return map;
   }, [categories]);
 
+  const subCategoriesByCategoryId = useMemo(() => {
+    const map = new Map<string, ProgramSubCategory[]>();
+    subCategories.forEach((sc) => {
+      const arr = map.get(sc.category_id) || [];
+      arr.push(sc);
+      map.set(sc.category_id, arr);
+    });
+    return map;
+  }, [subCategories]);
+
+  /**
+   * Returns ordered sub-category names for a category code (scoped to programId if provided),
+   * falling back to default SKD sub-categories if the DB table has no rows yet.
+   */
+  const getSubCategoryNames = useCallback(
+    (categoryCode: string, programId?: string | null): string[] => {
+      const upperCode = (categoryCode || '').trim().toUpperCase();
+      const matchedCategories = categories.filter(
+        (c) =>
+          c.code.toUpperCase() === upperCode &&
+          (!programId || c.program_id === programId)
+      );
+
+      const dbNames: string[] = [];
+      const seen = new Set<string>();
+      for (const cat of matchedCategories) {
+        const list = subCategoriesByCategoryId.get(cat.id) || [];
+        for (const item of list) {
+          if (!seen.has(item.name)) {
+            seen.add(item.name);
+            dbNames.push(item.name);
+          }
+        }
+      }
+
+      if (dbNames.length > 0) return dbNames;
+      return DEFAULT_SUB_CATEGORIES_BY_CODE[upperCode] || [];
+    },
+    [categories, subCategoriesByCategoryId]
+  );
+
   const canAccessProgram = useCallback(
     (programId?: string | null) => {
       const program = programId ? programsById.get(programId) : undefined;
@@ -132,6 +193,9 @@ export function useProgramAccess() {
     programsById,
     categories,
     categoriesByProgram,
+    subCategories,
+    subCategoriesByCategoryId,
+    getSubCategoryNames,
     activeMemberships,
     expiredMemberships,
     tier,
@@ -142,6 +206,6 @@ export function useProgramAccess() {
     hasProMembership,
     hasAnyAccess,
     canAccessProgram,
-    isLoading: isLoadingPrograms || isLoadingCategories || isLoadingMemberships,
+    isLoading: isLoadingPrograms || isLoadingCategories || isLoadingSubCategories || isLoadingMemberships,
   };
 }

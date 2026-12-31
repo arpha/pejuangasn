@@ -46,7 +46,7 @@ const subCategories: Record<string, string[]> = {
 export default function AdminMaterialsPage() {
   const router = useRouter();
   const { profile, loading } = useAuthStore();
-  const { programs, programsById, categoriesByProgram } = useProgramAccess();
+  const { programs, programsById, categoriesByProgram, getSubCategoryNames } = useProgramAccess();
 
   const [isFormOpen, setIsFormOpen] = useState(false);
   const [editingMaterial, setEditingMaterial] = useState<Material | null>(null);
@@ -115,17 +115,21 @@ export default function AdminMaterialsPage() {
     }));
   };
 
+  const formSubCategories = getSubCategoryNames(formData.category, formData.program_id);
+  const firstFormSub = formSubCategories[0] || subCategories[formData.category]?.[0] || '';
+
   // Open form for adding new
   const handleAddNew = () => {
     const defaultProgId = programs[0]?.id || '';
     const defaultCats = categoriesByProgram.get(defaultProgId) || [];
     const firstCat = defaultCats[0]?.code || 'TWK';
+    const firstSub = getSubCategoryNames(firstCat, defaultProgId)[0] || subCategories[firstCat]?.[0] || '';
     setFormData({
       title: '',
       slug: '',
       program_id: defaultProgId,
       category: firstCat,
-      sub_category: subCategories[firstCat]?.[0] || '',
+      sub_category: firstSub,
       content: ''
     });
     setEditingMaterial(null);
@@ -327,11 +331,12 @@ export default function AdminMaterialsPage() {
                       const nextProgId = e.target.value;
                       const cats = categoriesByProgram.get(nextProgId) || [];
                       const firstCat = cats[0]?.code || 'TWK';
+                      const firstSub = getSubCategoryNames(firstCat, nextProgId)[0] || subCategories[firstCat]?.[0] || '';
                       setFormData(prev => ({
                         ...prev,
                         program_id: nextProgId,
                         category: firstCat,
-                        sub_category: subCategories[firstCat]?.[0] || ''
+                        sub_category: firstSub
                       }));
                     }}
                     className="w-full h-10 rounded-lg border border-input bg-card dark:bg-card/50 px-3 text-sm"
@@ -350,10 +355,11 @@ export default function AdminMaterialsPage() {
                     value={formData.category}
                     onChange={(e) => {
                       const newCat = e.target.value;
+                      const nextSub = getSubCategoryNames(newCat, formData.program_id)[0] || subCategories[newCat]?.[0] || '';
                       setFormData(prev => ({ 
                         ...prev, 
                         category: newCat,
-                        sub_category: subCategories[newCat]?.[0] || ''
+                        sub_category: nextSub
                       }));
                     }}
                     className="w-full h-10 rounded-lg border border-input bg-transparent px-3 text-sm transition-colors outline-none focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50 bg-card dark:bg-card/50"
@@ -367,14 +373,14 @@ export default function AdminMaterialsPage() {
                 {/* Sub Category */}
                 <div className="space-y-1.5 md:col-span-2">
                   <Label htmlFor="sub_category" className="text-sm font-semibold">Sub-Kategori / Topik</Label>
-                  {subCategories[formData.category] ? (
+                  {formSubCategories.length > 0 ? (
                     <select 
                       id="sub_category"
-                      value={formData.sub_category}
+                      value={formData.sub_category || firstFormSub}
                       onChange={(e) => setFormData(prev => ({ ...prev, sub_category: e.target.value }))}
                       className="w-full h-10 rounded-lg border border-input bg-transparent px-3 text-sm transition-colors outline-none focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50 bg-card dark:bg-card/50"
                     >
-                      {subCategories[formData.category].map((sub) => (
+                      {formSubCategories.map((sub) => (
                         <option key={sub} value={sub}>
                           {sub}
                         </option>

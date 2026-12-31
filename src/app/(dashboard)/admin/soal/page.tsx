@@ -131,7 +131,7 @@ const SUB_CATEGORIES = {
 export default function AdminQuestionsPage() {
   const router = useRouter();
   const { profile, loading } = useAuthStore();
-  const { programs, programsById, categoriesByProgram } = useProgramAccess();
+  const { programs, programsById, categoriesByProgram, getSubCategoryNames } = useProgramAccess();
 
   const [isFormOpen, setIsFormOpen] = useState(false);
   const [editingQuestion, setEditingQuestion] = useState<Question | null>(null);
@@ -819,7 +819,15 @@ export default function AdminQuestionsPage() {
       { code: 'TIU', name: 'TIU' },
       { code: 'TKP', name: 'TKP' },
     ];
-  const importSubList = (SUB_CATEGORIES as Record<string, string[]>)[importCategory];
+  const dynamicImportSubs = getSubCategoryNames(importCategory, importProgramId);
+  const importSubList = dynamicImportSubs.length > 0
+    ? dynamicImportSubs
+    : (SUB_CATEGORIES as Record<string, string[]>)[importCategory];
+
+  const dynamicFormSubs = getSubCategoryNames(formData.category, formData.program_id);
+  const formSubList = dynamicFormSubs.length > 0
+    ? dynamicFormSubs
+    : (SUB_CATEGORIES as Record<string, string[]>)[formData.category];
 
   const formProgCategories = categoriesByProgram.get(formData.program_id) || [];
   const availableQuestionCategories = formProgCategories.length > 0
@@ -968,14 +976,14 @@ export default function AdminQuestionsPage() {
 
                 <div className="space-y-1.5">
                   <Label htmlFor="sub_category" className="text-sm font-semibold">Sub Kategori</Label>
-                  {(SUB_CATEGORIES as Record<string, string[]>)[formData.category] ? (
+                  {formSubList && formSubList.length > 0 ? (
                     <select
                       id="sub_category"
                       value={formData.sub_category}
                       onChange={(e) => setFormData(prev => ({ ...prev, sub_category: e.target.value }))}
                       className="w-full h-10 rounded-lg border border-input bg-transparent px-3 text-sm transition-colors outline-none focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50 bg-card dark:bg-card/50"
                     >
-                      {(SUB_CATEGORIES as Record<string, string[]>)[formData.category].map(sub => (
+                      {formSubList.map(sub => (
                         <option key={sub} value={sub}>{sub}</option>
                       ))}
                     </select>
@@ -1322,11 +1330,19 @@ export default function AdminQuestionsPage() {
               >
                 <option value="ALL">Semua Sub Kategori</option>
                 {categoryFilter !== 'ALL' ? (
-                  ((SUB_CATEGORIES as Record<string, string[]>)[categoryFilter] || []).map(sub => (
+                  (getSubCategoryNames(categoryFilter, programFilter === 'ALL' ? undefined : programFilter).length > 0
+                    ? getSubCategoryNames(categoryFilter, programFilter === 'ALL' ? undefined : programFilter)
+                    : (SUB_CATEGORIES as Record<string, string[]>)[categoryFilter] || []
+                  ).map(sub => (
                     <option key={sub} value={sub}>{sub}</option>
                   ))
                 ) : (
-                  Object.values(SUB_CATEGORIES).flat().map(sub => (
+                  Array.from(
+                    new Set([
+                      ...['TWK', 'TIU', 'TKP'].flatMap((c) => getSubCategoryNames(c)),
+                      ...Object.values(SUB_CATEGORIES).flat(),
+                    ])
+                  ).map(sub => (
                     <option key={sub} value={sub}>{sub}</option>
                   ))
                 )}

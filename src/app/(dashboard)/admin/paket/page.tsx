@@ -33,6 +33,7 @@ import type {
   Program,
   ProgramCategory,
   ProgramGroupType,
+  ProgramSubCategory,
 } from '@/types';
 
 interface PlanWithRelations extends MembershipPlan {
@@ -74,6 +75,20 @@ export default function AdminPaketKeanggotaanPage() {
       const { data, error } = await supabase.from('program_categories').select('*').order('sort_order', { ascending: true });
       if (error) throw error;
       return (data || []) as ProgramCategory[];
+    },
+    enabled: !!profile && profile.role === 'admin',
+  });
+
+  const { data: subCategories = [], refetch: refetchSubCategories } = useQuery<ProgramSubCategory[]>({
+    queryKey: ['admin-program-sub-categories'],
+    queryFn: async () => {
+      const { data, error } = await supabase
+        .from('program_sub_categories')
+        .select('*')
+        .order('sort_order', { ascending: true })
+        .order('name', { ascending: true });
+      if (error) return [];
+      return (data || []) as ProgramSubCategory[];
     },
     enabled: !!profile && profile.role === 'admin',
   });
@@ -399,8 +414,95 @@ export default function AdminPaketKeanggotaanPage() {
       if (error) throw error;
       toast.success('Kategori dihapus dari daftar.');
       refetchCategories();
+      refetchSubCategories();
     } catch (err: unknown) {
       toast.error('Gagal menghapus kategori: ' + (err instanceof Error ? err.message : String(err)));
+    }
+  };
+
+  // Sub-category inline state & handlers
+  const [subCatTargetCategoryId, setSubCatTargetCategoryId] = useState<string | null>(null);
+  const [editingSubCategory, setEditingSubCategory] = useState<ProgramSubCategory | null>(null);
+  const [subCatNameInput, setSubCatNameInput] = useState('');
+  const [isSavingSubCat, setIsSavingSubCat] = useState(false);
+
+  const openNewSubCategoryForm = (catId: string) => {
+    setEditingSubCategory(null);
+    setSubCatNameInput('');
+    setSubCatTargetCategoryId((prev) => (prev === catId && !editingSubCategory ? null : catId));
+  };
+
+  const openEditSubCategoryForm = (sub: ProgramSubCategory) => {
+    setEditingSubCategory(sub);
+    setSubCatNameInput(sub.name);
+    setSubCatTargetCategoryId(sub.category_id);
+  };
+
+  const handleSaveSubCategory = async (cat: ProgramCategory) => {
+    const trimmedName = subCatNameInput.trim();
+    if (!trimmedName) {
+      toast.error('Nama sub kategori wajib diisi.');
+      return;
+    }
+
+    setIsSavingSubCat(true);
+    try {
+      if (editingSubCategory && editingSubCategory.category_id === cat.id) {
+        const oldName = editingSubCategory.name;
+        const { error } = await supabase
+          .from('program_sub_categories')
+          .update({ name: trimmedName })
+          .eq('id', editingSubCategory.id);
+        if (error) throw error;
+
+        // Safely sync existing questions & materials if the name changed so no data is orphaned
+        if (oldName !== trimmedName) {
+          await Promise.all([
+            supabase
+              .from('questions')
+              .update({ sub_category: trimmedName })
+              .eq('category', cat.code)
+              .eq('sub_category', oldName),
+            supabase
+              .from('materials')
+              .update({ sub_category: trimmedName })
+              .eq('category', cat.code)
+              .eq('sub_category', oldName),
+          ]);
+        }
+
+        toast.success(`Sub kategori "${oldName}" diperbarui menjadi "${trimmedName}"!`);
+      } else {
+        const existingCount = subCategories.filter((s) => s.category_id === cat.id).length;
+        const { error } = await supabase.from('program_sub_categories').insert({
+          category_id: cat.id,
+          name: trimmedName,
+          sort_order: existingCount + 1,
+        });
+        if (error) throw error;
+        toast.success(`Sub kategori "${trimmedName}" ditambahkan!`);
+      }
+
+      setSubCatNameInput('');
+      setEditingSubCategory(null);
+      setSubCatTargetCategoryId(null);
+      refetchSubCategories();
+    } catch (err: unknown) {
+      toast.error('Gagal menyimpan sub kategori: ' + (err instanceof Error ? err.message : String(err)));
+    } finally {
+      setIsSavingSubCat(false);
+    }
+  };
+
+  const handleDeleteSubCategory = async (sub: ProgramSubCategory) => {
+    if (!confirm(`Hapus sub kategori "${sub.name}" dari daftar pilihan? (Soal/materi yang sudah ada di database TIDAK akan terhapus)`)) return;
+    try {
+      const { error } = await supabase.from('program_sub_categories').delete().eq('id', sub.id);
+      if (error) throw error;
+      toast.success('Sub kategori dihapus dari daftar.');
+      refetchSubCategories();
+    } catch (err: unknown) {
+      toast.error('Gagal menghapus sub kategori: ' + (err instanceof Error ? err.message : String(err)));
     }
   };
 
@@ -970,35 +1072,125 @@ export default function AdminPaketKeanggotaanPage() {
                         </div>
                       )}
 
-                      <div className="flex flex-wrap gap-2">
+                      <div className="space-y-3">
                         {progCats.length === 0 ? (
                           <span className="text-xs text-muted-foreground italic">Belum ada kategori terdaftar pada program ini.</span>
                         ) : (
-                          progCats.map((cat) => (
-                            <div
-                              key={cat.id}
-                              className="inline-flex items-center gap-2 px-3 py-1.5 rounded-xl border border-border bg-muted/20 text-xs"
-                            >
-                              <span className="font-bold text-foreground">{cat.code}</span>
-                              <span className="text-muted-foreground">{cat.name}</span>
-                              <button
-                                type="button"
-                                onClick={() => openEditCategoryForm(cat)}
-                                className="text-indigo-500 hover:text-indigo-600 ml-1"
-                                title="Edit nama/kode kategori"
+                          progCats.map((cat) => {
+                            const catSubs = subCategories.filter((s) => s.category_id === cat.id);
+                            return (
+                              <div
+                                key={cat.id}
+                                className="rounded-xl border border-border bg-muted/15 p-3.5 space-y-2.5"
                               >
-                                <Edit className="h-3.5 w-3.5" />
-                              </button>
-                              <button
-                                type="button"
-                                onClick={() => handleDeleteCategory(cat.id)}
-                                className="text-rose-500 hover:text-rose-600"
-                                title="Hapus kategori"
-                              >
-                                <X className="h-3.5 w-3.5" />
-                              </button>
-                            </div>
-                          ))
+                                <div className="flex flex-wrap items-center justify-between gap-2">
+                                  <div className="flex items-center gap-2 text-xs">
+                                    <span className="font-black text-foreground px-2 py-0.5 rounded bg-indigo-500/10 text-indigo-600 dark:text-indigo-400 border border-indigo-500/20">
+                                      {cat.code}
+                                    </span>
+                                    <span className="font-bold text-foreground">{cat.name}</span>
+                                    <span className="text-[11px] text-muted-foreground">
+                                      (PG: {cat.default_passing_score})
+                                    </span>
+                                  </div>
+                                  <div className="flex items-center gap-1.5">
+                                    <Button
+                                      type="button"
+                                      size="sm"
+                                      variant="outline"
+                                      onClick={() => openNewSubCategoryForm(cat.id)}
+                                      className="h-7 px-2.5 text-[11px] font-bold border-border"
+                                    >
+                                      + Sub Kategori
+                                    </Button>
+                                    <button
+                                      type="button"
+                                      onClick={() => openEditCategoryForm(cat)}
+                                      className="p-1 text-indigo-500 hover:text-indigo-600 rounded hover:bg-muted"
+                                      title="Edit nama/kode kategori"
+                                    >
+                                      <Edit className="h-3.5 w-3.5" />
+                                    </button>
+                                    <button
+                                      type="button"
+                                      onClick={() => handleDeleteCategory(cat.id)}
+                                      className="p-1 text-rose-500 hover:text-rose-600 rounded hover:bg-muted"
+                                      title="Hapus kategori"
+                                    >
+                                      <X className="h-3.5 w-3.5" />
+                                    </button>
+                                  </div>
+                                </div>
+
+                                {subCatTargetCategoryId === cat.id && (
+                                  <div className="flex flex-col sm:flex-row gap-2 p-2.5 rounded-lg border border-indigo-500/30 bg-indigo-500/[0.04]">
+                                    <Input
+                                      value={subCatNameInput}
+                                      onChange={(e) => setSubCatNameInput(e.target.value)}
+                                      placeholder="Nama sub kategori (contoh: Pilar Negara)"
+                                      className="h-8 text-xs bg-card flex-1"
+                                    />
+                                    <div className="flex gap-2">
+                                      <Button
+                                        type="button"
+                                        size="sm"
+                                        disabled={isSavingSubCat}
+                                        onClick={() => handleSaveSubCategory(cat)}
+                                        className="h-8 px-3 text-xs bg-emerald-600 hover:bg-emerald-700 text-white font-bold"
+                                      >
+                                        {isSavingSubCat ? 'Menyimpan...' : editingSubCategory ? 'Perbarui' : 'Simpan'}
+                                      </Button>
+                                      <Button
+                                        type="button"
+                                        size="sm"
+                                        variant="outline"
+                                        onClick={() => {
+                                          setSubCatTargetCategoryId(null);
+                                          setEditingSubCategory(null);
+                                        }}
+                                        className="h-8 px-2.5 text-xs"
+                                      >
+                                        Batal
+                                      </Button>
+                                    </div>
+                                  </div>
+                                )}
+
+                                <div className="flex flex-wrap gap-1.5">
+                                  {catSubs.length === 0 ? (
+                                    <span className="text-[11px] text-muted-foreground italic">
+                                      Belum ada sub kategori (jalankan migrasi add_program_sub_categories.sql atau klik + Sub Kategori).
+                                    </span>
+                                  ) : (
+                                    catSubs.map((sub) => (
+                                      <div
+                                        key={sub.id}
+                                        className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg border border-border bg-card text-[11px]"
+                                      >
+                                        <span className="font-semibold text-foreground">{sub.name}</span>
+                                        <button
+                                          type="button"
+                                          onClick={() => openEditSubCategoryForm(sub)}
+                                          className="text-indigo-500 hover:text-indigo-600 ml-0.5"
+                                          title="Ubah nama sub kategori"
+                                        >
+                                          <Edit className="h-3 w-3" />
+                                        </button>
+                                        <button
+                                          type="button"
+                                          onClick={() => handleDeleteSubCategory(sub)}
+                                          className="text-rose-500 hover:text-rose-600"
+                                          title="Hapus sub kategori dari daftar"
+                                        >
+                                          <X className="h-3 w-3" />
+                                        </button>
+                                      </div>
+                                    ))
+                                  )}
+                                </div>
+                              </div>
+                            );
+                          })
                         )}
                       </div>
                     </CardContent>
