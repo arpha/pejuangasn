@@ -263,6 +263,7 @@ export default function AdminPaketKeanggotaanPage() {
   });
 
   const [categoryFormProgramId, setCategoryFormProgramId] = useState<string | null>(null);
+  const [editingCategory, setEditingCategory] = useState<ProgramCategory | null>(null);
   const [newCategoryForm, setNewCategoryForm] = useState({
     code: '',
     name: '',
@@ -333,28 +334,61 @@ export default function AdminPaketKeanggotaanPage() {
     }
   };
 
-  const handleAddCategory = async (programId: string) => {
+  const openNewCategoryForm = (programId: string) => {
+    setEditingCategory(null);
+    setNewCategoryForm({ code: '', name: '', scoring_type: 'CORRECT_WRONG', default_passing_score: 0 });
+    setCategoryFormProgramId((prev) => (prev === programId && !editingCategory ? null : programId));
+  };
+
+  const openEditCategoryForm = (cat: ProgramCategory) => {
+    setEditingCategory(cat);
+    setNewCategoryForm({
+      code: cat.code,
+      name: cat.name,
+      scoring_type: cat.scoring_type || 'CORRECT_WRONG',
+      default_passing_score: Number(cat.default_passing_score || 0),
+    });
+    setCategoryFormProgramId(cat.program_id);
+  };
+
+  const handleSaveCategory = async (programId: string) => {
     if (!newCategoryForm.code.trim() || !newCategoryForm.name.trim()) {
       toast.error('Kode dan nama kategori wajib diisi.');
       return;
     }
     try {
-      const existingCount = categories.filter((c) => c.program_id === programId).length;
-      const { error } = await supabase.from('program_categories').insert({
-        program_id: programId,
-        code: newCategoryForm.code.trim().toUpperCase().replace(/[^A-Z0-9_]/g, '_'),
-        name: newCategoryForm.name.trim(),
-        scoring_type: newCategoryForm.scoring_type,
-        default_passing_score: Number(newCategoryForm.default_passing_score) || 0,
-        sort_order: existingCount + 1,
-      });
-      if (error) throw error;
-      toast.success('Kategori program ditambahkan!');
+      const normalizedCode = newCategoryForm.code.trim().toUpperCase().replace(/[^A-Z0-9_]/g, '_');
+      if (editingCategory && editingCategory.program_id === programId) {
+        const { error } = await supabase
+          .from('program_categories')
+          .update({
+            code: normalizedCode,
+            name: newCategoryForm.name.trim(),
+            scoring_type: newCategoryForm.scoring_type,
+            default_passing_score: Number(newCategoryForm.default_passing_score) || 0,
+          })
+          .eq('id', editingCategory.id);
+        if (error) throw error;
+        toast.success('Kategori program diperbarui!');
+      } else {
+        const existingCount = categories.filter((c) => c.program_id === programId).length;
+        const { error } = await supabase.from('program_categories').insert({
+          program_id: programId,
+          code: normalizedCode,
+          name: newCategoryForm.name.trim(),
+          scoring_type: newCategoryForm.scoring_type,
+          default_passing_score: Number(newCategoryForm.default_passing_score) || 0,
+          sort_order: existingCount + 1,
+        });
+        if (error) throw error;
+        toast.success('Kategori program ditambahkan!');
+      }
       setNewCategoryForm({ code: '', name: '', scoring_type: 'CORRECT_WRONG', default_passing_score: 0 });
+      setEditingCategory(null);
       setCategoryFormProgramId(null);
       refetchCategories();
     } catch (err: unknown) {
-      toast.error('Gagal menambah kategori: ' + (err instanceof Error ? err.message : String(err)));
+      toast.error('Gagal menyimpan kategori: ' + (err instanceof Error ? err.message : String(err)));
     }
   };
 
@@ -854,7 +888,7 @@ export default function AdminPaketKeanggotaanPage() {
                         </Button>
                         <Button
                           size="sm"
-                          onClick={() => setCategoryFormProgramId(categoryFormProgramId === prog.id ? null : prog.id)}
+                          onClick={() => openNewCategoryForm(prog.id)}
                           className="bg-indigo-600 hover:bg-indigo-700 text-white gap-1"
                         >
                           <Tag className="h-3.5 w-3.5" /> + Kategori
@@ -863,44 +897,76 @@ export default function AdminPaketKeanggotaanPage() {
                     </CardHeader>
                     <CardContent className="space-y-4">
                       {categoryFormProgramId === prog.id && (
-                        <div className="p-4 rounded-xl border border-indigo-500/30 bg-indigo-500/[0.03] grid grid-cols-1 sm:grid-cols-5 gap-3 items-end">
-                          <div className="space-y-1">
-                            <Label className="text-xs">Kode *</Label>
-                            <Input
-                              value={newCategoryForm.code}
-                              onChange={(e) => setNewCategoryForm((prev) => ({ ...prev, code: e.target.value.toUpperCase() }))}
-                              placeholder="KEBIDANAN"
-                              className="h-9 font-mono text-xs"
-                            />
-                          </div>
-                          <div className="space-y-1 sm:col-span-2">
-                            <Label className="text-xs">Nama Kategori *</Label>
-                            <Input
-                              value={newCategoryForm.name}
-                              onChange={(e) => setNewCategoryForm((prev) => ({ ...prev, name: e.target.value }))}
-                              placeholder="Kompetensi Kebidanan"
-                              className="h-9 text-xs"
-                            />
-                          </div>
-                          <div className="space-y-1">
-                            <Label className="text-xs">Penilaian</Label>
-                            <select
-                              value={newCategoryForm.scoring_type}
-                              onChange={(e) =>
-                                setNewCategoryForm((prev) => ({
-                                  ...prev,
-                                  scoring_type: e.target.value as 'CORRECT_WRONG' | 'SCALE_POINTS',
-                                }))
-                              }
-                              className="w-full h-9 rounded-lg border border-input bg-card px-2 text-xs"
+                        <div className="p-4 rounded-xl border border-indigo-500/30 bg-indigo-500/[0.03] space-y-3">
+                          <div className="flex items-center justify-between">
+                            <span className="text-xs font-extrabold text-indigo-600 dark:text-indigo-400">
+                              {editingCategory ? `Edit Kategori: ${editingCategory.code}` : 'Tambah Kategori Baru'}
+                            </span>
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setCategoryFormProgramId(null);
+                                setEditingCategory(null);
+                              }}
+                              className="text-muted-foreground hover:text-foreground"
                             >
-                              <option value="CORRECT_WRONG">Benar / Salah</option>
-                              <option value="SCALE_POINTS">Skala Poin (1-5)</option>
-                            </select>
+                              <X className="h-4 w-4" />
+                            </button>
                           </div>
-                          <Button type="button" size="sm" onClick={() => handleAddCategory(prog.id)} className="h-9 bg-emerald-600 hover:bg-emerald-700 text-white font-bold">
-                            Simpan
-                          </Button>
+                          <div className="grid grid-cols-1 sm:grid-cols-6 gap-3 items-end">
+                            <div className="space-y-1">
+                              <Label className="text-xs">Kode *</Label>
+                              <Input
+                                value={newCategoryForm.code}
+                                onChange={(e) => setNewCategoryForm((prev) => ({ ...prev, code: e.target.value.toUpperCase() }))}
+                                placeholder="KEBIDANAN"
+                                className="h-9 font-mono text-xs"
+                              />
+                            </div>
+                            <div className="space-y-1 sm:col-span-2">
+                              <Label className="text-xs">Nama Kategori *</Label>
+                              <Input
+                                value={newCategoryForm.name}
+                                onChange={(e) => setNewCategoryForm((prev) => ({ ...prev, name: e.target.value }))}
+                                placeholder="Kompetensi Kebidanan"
+                                className="h-9 text-xs"
+                              />
+                            </div>
+                            <div className="space-y-1">
+                              <Label className="text-xs">Penilaian</Label>
+                              <select
+                                value={newCategoryForm.scoring_type}
+                                onChange={(e) =>
+                                  setNewCategoryForm((prev) => ({
+                                    ...prev,
+                                    scoring_type: e.target.value as 'CORRECT_WRONG' | 'SCALE_POINTS',
+                                  }))
+                                }
+                                className="w-full h-9 rounded-lg border border-input bg-card px-2 text-xs"
+                              >
+                                <option value="CORRECT_WRONG">Benar / Salah</option>
+                                <option value="SCALE_POINTS">Skala Poin (1-5)</option>
+                              </select>
+                            </div>
+                            <div className="space-y-1">
+                              <Label className="text-xs">Passing Grade</Label>
+                              <Input
+                                type="number"
+                                min={0}
+                                value={newCategoryForm.default_passing_score}
+                                onChange={(e) =>
+                                  setNewCategoryForm((prev) => ({
+                                    ...prev,
+                                    default_passing_score: Number(e.target.value),
+                                  }))
+                                }
+                                className="h-9 text-xs"
+                              />
+                            </div>
+                            <Button type="button" size="sm" onClick={() => handleSaveCategory(prog.id)} className="h-9 bg-emerald-600 hover:bg-emerald-700 text-white font-bold">
+                              {editingCategory ? 'Perbarui' : 'Simpan'}
+                            </Button>
+                          </div>
                         </div>
                       )}
 
@@ -917,8 +983,16 @@ export default function AdminPaketKeanggotaanPage() {
                               <span className="text-muted-foreground">{cat.name}</span>
                               <button
                                 type="button"
+                                onClick={() => openEditCategoryForm(cat)}
+                                className="text-indigo-500 hover:text-indigo-600 ml-1"
+                                title="Edit nama/kode kategori"
+                              >
+                                <Edit className="h-3.5 w-3.5" />
+                              </button>
+                              <button
+                                type="button"
                                 onClick={() => handleDeleteCategory(cat.id)}
-                                className="text-rose-500 hover:text-rose-600 ml-1"
+                                className="text-rose-500 hover:text-rose-600"
                                 title="Hapus kategori"
                               >
                                 <X className="h-3.5 w-3.5" />

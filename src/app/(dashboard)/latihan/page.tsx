@@ -135,7 +135,10 @@ export default function LatihanSoalPage() {
     queryFn: async () => {
       if (!selectedCategory && !isDrillMode) return [];
       
-      let query = supabase.from('questions').select('*');
+      let query = supabase
+        .from('questions')
+        .select('*')
+        .or('type.eq.FREE,type.is.null');
 
       if (activeProgram?.id && activeProgram.group_type !== 'SKD') {
         query = query.eq('program_id', activeProgram.id);

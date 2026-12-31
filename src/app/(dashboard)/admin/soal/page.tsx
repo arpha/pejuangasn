@@ -3,15 +3,15 @@
 import { useEffect, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { useQuery } from '@tanstack/react-query';
-import { 
-  HelpCircle, 
-  ArrowLeft, 
-  Plus, 
-  Search, 
-  Edit, 
-  Trash2, 
-  Loader2, 
-  Shield, 
+import {
+  HelpCircle,
+  ArrowLeft,
+  Plus,
+  Search,
+  Edit,
+  Trash2,
+  Loader2,
+  Shield,
   X,
   CheckCircle2,
   Eye,
@@ -65,9 +65,9 @@ function ImageInput({
       <div className="flex justify-between items-center">
         <Label className="text-xs font-bold text-muted-foreground">{label}</Label>
         {value && (
-          <button 
-            type="button" 
-            onClick={() => onChange('')} 
+          <button
+            type="button"
+            onClick={() => onChange('')}
             className="text-[10px] font-bold text-rose-500 hover:underline"
           >
             Hapus
@@ -75,11 +75,11 @@ function ImageInput({
         )}
       </div>
       <div className="flex gap-2">
-        <Input 
-          type="text" 
-          value={value} 
-          onChange={(e) => onChange(e.target.value)} 
-          placeholder="Tautan URL Gambar (opsional)" 
+        <Input
+          type="text"
+          value={value}
+          onChange={(e) => onChange(e.target.value)}
+          placeholder="Tautan URL Gambar (opsional)"
           className="h-8 bg-background border-border text-xs flex-1"
         />
         {onDrawClick && (
@@ -95,17 +95,17 @@ function ImageInput({
           </Button>
         )}
         <div className="relative shrink-0 overflow-hidden">
-          <input 
-            type="file" 
-            accept="image/*" 
+          <input
+            type="file"
+            accept="image/*"
             onChange={(e) => onFileChange(e, fieldName)}
             className="absolute inset-0 opacity-0 cursor-pointer w-full h-full"
             disabled={isUploading}
           />
-          <Button 
-            type="button" 
-            variant="outline" 
-            size="sm" 
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
             className="h-8 text-xs border-border bg-background hover:bg-muted font-bold px-3.5"
             disabled={isUploading}
           >
@@ -148,7 +148,8 @@ export default function AdminQuestionsPage() {
   // Import Massal State
   const [isImportOpen, setIsImportOpen] = useState(false);
   const [importText, setImportText] = useState('');
-  const [importCategory, setImportCategory] = useState<'TWK' | 'TIU' | 'TKP'>('TWK');
+  const [importProgramId, setImportProgramId] = useState('');
+  const [importCategory, setImportCategory] = useState<string>('TWK');
   const [importSubCategory, setImportSubCategory] = useState('Nasionalisme');
   const [importDifficulty, setImportDifficulty] = useState<'MUDAH' | 'SEDANG' | 'SULIT'>('SEDANG');
   const [importType, setImportType] = useState<'FREE' | 'PREMIUM'>('FREE');
@@ -161,11 +162,11 @@ export default function AdminQuestionsPage() {
       setParsedQuestions([]);
       return;
     }
-    
+
     // Split by question numbers: e.g. "16. " or "1. " or "100. " at beginning of block
     const blocks = importText.split(/\n+(?=\d+\.\s+)/);
     const results: any[] = [];
-    
+
     let sharedPassage = "";
     let questionBlocks = [...blocks];
 
@@ -233,11 +234,11 @@ export default function AdminQuestionsPage() {
 
       // Extract key & scale points for TKP
       let parsedScalePoints: { A: number; B: number; C: number; D: number; E: number } | null = null;
-      
+
       const keyLineMatch = normalizedContent.match(/\n\s*(Kunci|Kunci\s+Jawaban):\s*(.*)/i);
       if (keyLineMatch) {
         const keyVal = keyLineMatch[2].trim();
-        
+
         if (importCategory === 'TKP') {
           // Parse format: A:5, B:4, C:3, D:2, E:1 or A=5, B=4, C=3, D=2, E=1
           const pointsMap: Record<string, number> = {};
@@ -252,7 +253,7 @@ export default function AdminQuestionsPage() {
               }
             }
           });
-          
+
           if (pointsMap.A !== undefined && pointsMap.B !== undefined && pointsMap.C !== undefined && pointsMap.D !== undefined && pointsMap.E !== undefined) {
             parsedScalePoints = {
               A: pointsMap.A,
@@ -274,7 +275,7 @@ export default function AdminQuestionsPage() {
               };
             }
           }
-          
+
           // Fallback to default if parsing failed
           if (!parsedScalePoints) {
             parsedScalePoints = { A: 1, B: 2, C: 3, D: 4, E: 5 };
@@ -355,9 +356,10 @@ export default function AdminQuestionsPage() {
         // Use parsed scale points or fallback
         const scalePoints = isTKP ? (q.scale_points || { A: 1, B: 2, C: 3, D: 4, E: 5 }) : null;
         return {
+          program_id: importProgramId || null,
           question_text: q.question_text,
           category: importCategory,
-          sub_category: importSubCategory,
+          sub_category: importSubCategory || null,
           difficulty: importDifficulty,
           type: importType,
           option_a: q.option_a,
@@ -444,7 +446,7 @@ export default function AdminQuestionsPage() {
 
     try {
       const { compressImage } = await import('@/lib/image');
-      
+
       const fileExt = file.name.split('.').pop() || 'jpg';
       const baseName = `${Math.random().toString(36).substring(2)}-${Date.now()}`;
       let finalExt = fileExt;
@@ -582,7 +584,10 @@ export default function AdminQuestionsPage() {
     if (!formData.program_id && programs.length > 0) {
       setFormData(prev => ({ ...prev, program_id: programs[0].id }));
     }
-  }, [programs, formData.program_id]);
+    if (!importProgramId && programs.length > 0) {
+      setImportProgramId(programs[0].id);
+    }
+  }, [programs, formData.program_id, importProgramId]);
 
   // Open form for adding new
   const handleAddNew = () => {
@@ -676,14 +681,14 @@ export default function AdminQuestionsPage() {
   // Form submission handler
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    
+
     // Basic validations
     if (
-      !formData.question_text.trim() || 
-      !formData.option_a.trim() || 
-      !formData.option_b.trim() || 
-      !formData.option_c.trim() || 
-      !formData.option_d.trim() || 
+      !formData.question_text.trim() ||
+      !formData.option_a.trim() ||
+      !formData.option_b.trim() ||
+      !formData.option_c.trim() ||
+      !formData.option_d.trim() ||
       !formData.option_e.trim()
     ) {
       toast.error('Harap isi pertanyaan dan kelima opsi jawaban!');
@@ -745,7 +750,7 @@ export default function AdminQuestionsPage() {
 
         if (error) throw error;
         toast.success('Soal baru berhasil ditambahkan!');
-        
+
         if (addAnother) {
           // Keep form open, but reset input fields for next question
           // Keep category, sub_category, and difficulty to speed up subsequent inputs
@@ -772,7 +777,7 @@ export default function AdminQuestionsPage() {
             option_e_image_url: '',
             explanation_image_url: '',
           }));
-          
+
           // Scroll form to top so the user can easily see their reset state and add next
           const formElement = document.querySelector('form');
           if (formElement) {
@@ -796,8 +801,8 @@ export default function AdminQuestionsPage() {
   // Filter questions based on search query, program, and category tab
   const filteredQuestions = questions?.filter((q) => {
     const matchesSearch = q.question_text.toLowerCase().includes(searchQuery.toLowerCase()) ||
-                          q.option_a.toLowerCase().includes(searchQuery.toLowerCase()) ||
-                          q.option_b.toLowerCase().includes(searchQuery.toLowerCase());
+      q.option_a.toLowerCase().includes(searchQuery.toLowerCase()) ||
+      q.option_b.toLowerCase().includes(searchQuery.toLowerCase());
     const matchesProgram = programFilter === 'ALL' || (q.program_id || programs[0]?.id) === programFilter;
     const matchesCategory = categoryFilter === 'ALL' || q.category === categoryFilter;
     const matchesSubCategory = subCategoryFilter === 'ALL' || q.sub_category === subCategoryFilter;
@@ -806,14 +811,24 @@ export default function AdminQuestionsPage() {
     return matchesSearch && matchesProgram && matchesCategory && matchesSubCategory && matchesDifficulty && matchesType;
   }) || [];
 
+  const importProgCategories = categoriesByProgram.get(importProgramId) || [];
+  const availableImportCategories = importProgCategories.length > 0
+    ? importProgCategories.map(c => ({ code: c.code, name: c.name }))
+    : [
+      { code: 'TWK', name: 'TWK' },
+      { code: 'TIU', name: 'TIU' },
+      { code: 'TKP', name: 'TKP' },
+    ];
+  const importSubList = (SUB_CATEGORIES as Record<string, string[]>)[importCategory];
+
   const formProgCategories = categoriesByProgram.get(formData.program_id) || [];
   const availableQuestionCategories = formProgCategories.length > 0
     ? formProgCategories.map(c => ({ code: c.code, name: c.name }))
     : [
-        { code: 'TWK', name: 'TWK' },
-        { code: 'TIU', name: 'TIU' },
-        { code: 'TKP', name: 'TKP' },
-      ];
+      { code: 'TWK', name: 'TWK' },
+      { code: 'TIU', name: 'TIU' },
+      { code: 'TKP', name: 'TKP' },
+    ];
   const distinctQuestionCategories = Array.from(new Set((questions || []).map(q => q.category).filter(Boolean)));
 
   const totalPages = Math.ceil(filteredQuestions.length / ITEMS_PER_PAGE);
@@ -836,8 +851,8 @@ export default function AdminQuestionsPage() {
       {/* Top Breadcrumb & Actions */}
       <div className="flex flex-col md:flex-row md:items-center md:justify-between gap-4 border-b border-border pb-6">
         <div className="space-y-1">
-          <button 
-            onClick={() => router.push('/admin')} 
+          <button
+            onClick={() => router.push('/admin')}
             className="flex items-center gap-1.5 text-xs text-muted-foreground hover:text-foreground transition-colors mb-2 font-medium"
           >
             <ArrowLeft className="h-3.5 w-3.5" /> Kembali ke Panel Admin
@@ -851,14 +866,14 @@ export default function AdminQuestionsPage() {
 
         {!isFormOpen && (
           <div className="flex gap-2 shrink-0">
-            <Button 
+            <Button
               onClick={() => setIsImportOpen(true)}
               variant="outline"
               className="border-border text-foreground font-bold h-10 px-5 rounded-xl flex items-center gap-2"
             >
               Import Massal
             </Button>
-            <Button 
+            <Button
               onClick={handleAddNew}
               className="bg-indigo-600 hover:bg-indigo-700 text-white font-bold h-10 px-5 shadow-sm flex items-center gap-2 rounded-xl"
             >
@@ -880,8 +895,8 @@ export default function AdminQuestionsPage() {
                 Isi parameter pertanyaan, pilihan jawaban, kunci, bobot nilai, serta pembahasannya.
               </CardDescription>
             </div>
-            <button 
-              onClick={() => { setIsFormOpen(false); setEditingQuestion(null); }} 
+            <button
+              onClick={() => { setIsFormOpen(false); setEditingQuestion(null); }}
               className="p-1 rounded-lg text-muted-foreground hover:text-foreground hover:bg-muted"
             >
               <X className="h-5 w-5" />
@@ -889,12 +904,12 @@ export default function AdminQuestionsPage() {
           </CardHeader>
           <form onSubmit={handleSubmit}>
             <CardContent className="space-y-6">
-              
+
               {/* Question Text & Category */}
               <div className="grid grid-cols-1 md:grid-cols-7 gap-4">
                 <div className="space-y-1.5 md:col-span-3">
                   <Label htmlFor="question_text" className="text-sm font-semibold">Teks Pertanyaan *</Label>
-                  <textarea 
+                  <textarea
                     id="question_text"
                     rows={4}
                     value={formData.question_text}
@@ -931,14 +946,14 @@ export default function AdminQuestionsPage() {
 
                 <div className="space-y-1.5">
                   <Label htmlFor="category" className="text-sm font-semibold">Kategori Soal *</Label>
-                  <select 
+                  <select
                     id="category"
                     value={formData.category}
                     onChange={(e) => {
                       const newCat = e.target.value;
                       const defaultSub = (SUB_CATEGORIES as Record<string, string[]>)[newCat]?.[0] || '';
-                      setFormData(prev => ({ 
-                        ...prev, 
+                      setFormData(prev => ({
+                        ...prev,
                         category: newCat,
                         sub_category: defaultSub
                       }));
@@ -954,7 +969,7 @@ export default function AdminQuestionsPage() {
                 <div className="space-y-1.5">
                   <Label htmlFor="sub_category" className="text-sm font-semibold">Sub Kategori</Label>
                   {(SUB_CATEGORIES as Record<string, string[]>)[formData.category] ? (
-                    <select 
+                    <select
                       id="sub_category"
                       value={formData.sub_category}
                       onChange={(e) => setFormData(prev => ({ ...prev, sub_category: e.target.value }))}
@@ -977,7 +992,7 @@ export default function AdminQuestionsPage() {
 
                 <div className="space-y-1.5">
                   <Label htmlFor="difficulty" className="text-sm font-semibold">Kesulitan *</Label>
-                  <select 
+                  <select
                     id="difficulty"
                     value={formData.difficulty}
                     onChange={(e) => setFormData(prev => ({ ...prev, difficulty: e.target.value as any }))}
@@ -991,7 +1006,7 @@ export default function AdminQuestionsPage() {
 
                 <div className="space-y-1.5">
                   <Label htmlFor="type" className="text-sm font-semibold">Tipe Akses *</Label>
-                  <select 
+                  <select
                     id="type"
                     value={formData.type}
                     onChange={(e) => setFormData(prev => ({ ...prev, type: e.target.value as any }))}
@@ -1005,7 +1020,7 @@ export default function AdminQuestionsPage() {
 
               {/* Gambar Pertanyaan Utama */}
               <div className="max-w-xl">
-                <ImageInput 
+                <ImageInput
                   label="Gambar Pertanyaan (Opsional)"
                   value={formData.image_url}
                   onChange={(val) => setFormData(prev => ({ ...prev, image_url: val }))}
@@ -1019,14 +1034,14 @@ export default function AdminQuestionsPage() {
               {/* Options & Points Grid */}
               <div className="space-y-4">
                 <h4 className="text-sm font-bold text-foreground border-b border-border pb-2">Opsi Jawaban & Bobot Nilai</h4>
-                
+
                 <div className="grid grid-cols-1 md:grid-cols-12 gap-4 items-center">
                   {/* Option A */}
                   <div className={`${formData.category === 'TKP' ? 'md:col-span-10' : 'md:col-span-12'} space-y-1.5`}>
                     <Label htmlFor="option_a" className="text-xs font-bold text-muted-foreground">Pilihan A *</Label>
-                    <Input 
-                      id="option_a" 
-                      value={formData.option_a} 
+                    <Input
+                      id="option_a"
+                      value={formData.option_a}
                       onChange={(e) => setFormData(prev => ({ ...prev, option_a: e.target.value }))}
                       className="bg-muted/30 h-10 border-border"
                       required
@@ -1039,7 +1054,7 @@ export default function AdminQuestionsPage() {
                     </div>
                   )}
                   <div className="md:col-span-12 mb-2">
-                    <ImageInput 
+                    <ImageInput
                       label="Gambar Pilihan A (Opsional)"
                       value={formData.option_a_image_url}
                       onChange={(val) => setFormData(prev => ({ ...prev, option_a_image_url: val }))}
@@ -1053,9 +1068,9 @@ export default function AdminQuestionsPage() {
                   {/* Option B */}
                   <div className={`${formData.category === 'TKP' ? 'md:col-span-10' : 'md:col-span-12'} space-y-1.5`}>
                     <Label htmlFor="option_b" className="text-xs font-bold text-muted-foreground">Pilihan B *</Label>
-                    <Input 
-                      id="option_b" 
-                      value={formData.option_b} 
+                    <Input
+                      id="option_b"
+                      value={formData.option_b}
                       onChange={(e) => setFormData(prev => ({ ...prev, option_b: e.target.value }))}
                       className="bg-muted/30 h-10 border-border"
                       required
@@ -1068,7 +1083,7 @@ export default function AdminQuestionsPage() {
                     </div>
                   )}
                   <div className="md:col-span-12 mb-2">
-                    <ImageInput 
+                    <ImageInput
                       label="Gambar Pilihan B (Opsional)"
                       value={formData.option_b_image_url}
                       onChange={(val) => setFormData(prev => ({ ...prev, option_b_image_url: val }))}
@@ -1082,9 +1097,9 @@ export default function AdminQuestionsPage() {
                   {/* Option C */}
                   <div className={`${formData.category === 'TKP' ? 'md:col-span-10' : 'md:col-span-12'} space-y-1.5`}>
                     <Label htmlFor="option_c" className="text-xs font-bold text-muted-foreground">Pilihan C *</Label>
-                    <Input 
-                      id="option_c" 
-                      value={formData.option_c} 
+                    <Input
+                      id="option_c"
+                      value={formData.option_c}
                       onChange={(e) => setFormData(prev => ({ ...prev, option_c: e.target.value }))}
                       className="bg-muted/30 h-10 border-border"
                       required
@@ -1097,7 +1112,7 @@ export default function AdminQuestionsPage() {
                     </div>
                   )}
                   <div className="md:col-span-12 mb-2">
-                    <ImageInput 
+                    <ImageInput
                       label="Gambar Pilihan C (Opsional)"
                       value={formData.option_c_image_url}
                       onChange={(val) => setFormData(prev => ({ ...prev, option_c_image_url: val }))}
@@ -1111,9 +1126,9 @@ export default function AdminQuestionsPage() {
                   {/* Option D */}
                   <div className={`${formData.category === 'TKP' ? 'md:col-span-10' : 'md:col-span-12'} space-y-1.5`}>
                     <Label htmlFor="option_d" className="text-xs font-bold text-muted-foreground">Pilihan D *</Label>
-                    <Input 
-                      id="option_d" 
-                      value={formData.option_d} 
+                    <Input
+                      id="option_d"
+                      value={formData.option_d}
                       onChange={(e) => setFormData(prev => ({ ...prev, option_d: e.target.value }))}
                       className="bg-muted/30 h-10 border-border"
                       required
@@ -1126,7 +1141,7 @@ export default function AdminQuestionsPage() {
                     </div>
                   )}
                   <div className="md:col-span-12 mb-2">
-                    <ImageInput 
+                    <ImageInput
                       label="Gambar Pilihan D (Opsional)"
                       value={formData.option_d_image_url}
                       onChange={(val) => setFormData(prev => ({ ...prev, option_d_image_url: val }))}
@@ -1140,9 +1155,9 @@ export default function AdminQuestionsPage() {
                   {/* Option E */}
                   <div className={`${formData.category === 'TKP' ? 'md:col-span-10' : 'md:col-span-12'} space-y-1.5`}>
                     <Label htmlFor="option_e" className="text-xs font-bold text-muted-foreground">Pilihan E *</Label>
-                    <Input 
-                      id="option_e" 
-                      value={formData.option_e} 
+                    <Input
+                      id="option_e"
+                      value={formData.option_e}
                       onChange={(e) => setFormData(prev => ({ ...prev, option_e: e.target.value }))}
                       className="bg-muted/30 h-10 border-border"
                       required
@@ -1155,7 +1170,7 @@ export default function AdminQuestionsPage() {
                     </div>
                   )}
                   <div className="md:col-span-12 mb-2">
-                    <ImageInput 
+                    <ImageInput
                       label="Gambar Pilihan E (Opsional)"
                       value={formData.option_e_image_url}
                       onChange={(val) => setFormData(prev => ({ ...prev, option_e_image_url: val }))}
@@ -1173,7 +1188,7 @@ export default function AdminQuestionsPage() {
               {formData.category !== 'TKP' && (
                 <div className="space-y-1.5 max-w-xs">
                   <Label htmlFor="correct_option" className="text-sm font-semibold">Opsi Jawaban Benar (Kunci) *</Label>
-                  <select 
+                  <select
                     id="correct_option"
                     value={formData.correct_option}
                     onChange={(e) => setFormData(prev => ({ ...prev, correct_option: e.target.value }))}
@@ -1187,11 +1202,11 @@ export default function AdminQuestionsPage() {
                   </select>
                 </div>
               )}
-      
-                    {/* Explanation */}
+
+              {/* Explanation */}
               <div className="space-y-1.5">
                 <Label htmlFor="explanation" className="text-sm font-semibold">Teks Penjelasan / Pembahasan Soal</Label>
-                <textarea 
+                <textarea
                   id="explanation"
                   rows={4}
                   value={formData.explanation}
@@ -1203,7 +1218,7 @@ export default function AdminQuestionsPage() {
 
               {/* Gambar Penjelasan */}
               <div className="max-w-xl">
-                <ImageInput 
+                <ImageInput
                   label="Gambar Penjelasan / Pembahasan (Opsional)"
                   value={formData.explanation_image_url}
                   onChange={(val) => setFormData(prev => ({ ...prev, explanation_image_url: val }))}
@@ -1213,11 +1228,11 @@ export default function AdminQuestionsPage() {
                   onDrawClick={(field) => setActiveDrawingField(field)}
                 />
               </div>
-      </CardContent>
+            </CardContent>
             <CardFooter className="flex justify-end flex-wrap gap-2.5 border-t border-border pt-4 bg-muted/20">
-              <Button 
-                type="button" 
-                variant="outline" 
+              <Button
+                type="button"
+                variant="outline"
                 onClick={() => { setIsFormOpen(false); setEditingQuestion(null); }}
                 className="font-bold border-border"
                 disabled={isSaving}
@@ -1225,7 +1240,7 @@ export default function AdminQuestionsPage() {
                 Batal
               </Button>
               {!editingQuestion && (
-                <Button 
+                <Button
                   type="submit"
                   onClick={() => setAddAnother(true)}
                   className="bg-emerald-600 hover:bg-emerald-700 text-white font-bold px-5"
@@ -1240,8 +1255,8 @@ export default function AdminQuestionsPage() {
                   )}
                 </Button>
               )}
-              <Button 
-                type="submit" 
+              <Button
+                type="submit"
                 onClick={() => setAddAnother(false)}
                 className="bg-indigo-600 hover:bg-indigo-700 text-white font-bold px-6"
                 disabled={isSaving}
@@ -1266,16 +1281,16 @@ export default function AdminQuestionsPage() {
           <CardDescription>Cari pertanyaan atau saring berdasarkan kategori tertentu.</CardDescription>
         </CardHeader>
         <CardContent className="space-y-6">
-          
+
           {/* Filters */}
           <div className="flex flex-col sm:flex-row gap-4 items-center">
-            
+
             {/* Search */}
             <div className="relative w-full sm:flex-1">
               <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-muted-foreground" />
-              <Input 
-                type="text" 
-                placeholder="Cari kata kunci di teks pertanyaan..." 
+              <Input
+                type="text"
+                placeholder="Cari kata kunci di teks pertanyaan..."
                 value={searchQuery}
                 onChange={(e) => setSearchQuery(e.target.value)}
                 className="pl-10 h-10 bg-muted/30 border-border"
@@ -1354,11 +1369,10 @@ export default function AdminQuestionsPage() {
                     setCategoryFilter(cat);
                     setSubCategoryFilter('ALL');
                   }}
-                  className={`px-3 py-1.5 rounded-lg text-xs font-bold transition-all ${
-                    categoryFilter === cat
+                  className={`px-3 py-1.5 rounded-lg text-xs font-bold transition-all ${categoryFilter === cat
                       ? 'bg-card text-foreground shadow-sm'
                       : 'text-muted-foreground hover:text-foreground'
-                  }`}
+                    }`}
                 >
                   {cat === 'ALL' ? 'Semua' : cat}
                 </button>
@@ -1376,197 +1390,193 @@ export default function AdminQuestionsPage() {
           ) : filteredQuestions.length > 0 ? (
             <>
               <div className="border border-border rounded-xl overflow-hidden bg-card">
-              <div className="divide-y divide-border">
-                {paginatedQuestions.map((q) => (
-                  <div 
-                    key={q.id} 
-                    className="p-5 hover:bg-muted/10 transition-colors flex flex-col md:flex-row md:items-start md:justify-between gap-4"
-                  >
-                    {/* Left side info */}
-                    <div className="space-y-3 min-w-0 flex-1">
-                      <div className="flex items-center gap-2 flex-wrap">
-                        {q.program_id && programsById.get(q.program_id) && (
-                          <span className="inline-flex px-2 py-0.5 rounded text-[10px] font-bold bg-muted text-foreground border border-border">
-                            {programsById.get(q.program_id)?.name}
+                <div className="divide-y divide-border">
+                  {paginatedQuestions.map((q) => (
+                    <div
+                      key={q.id}
+                      className="p-5 hover:bg-muted/10 transition-colors flex flex-col md:flex-row md:items-start md:justify-between gap-4"
+                    >
+                      {/* Left side info */}
+                      <div className="space-y-3 min-w-0 flex-1">
+                        <div className="flex items-center gap-2 flex-wrap">
+                          {q.program_id && programsById.get(q.program_id) && (
+                            <span className="inline-flex px-2 py-0.5 rounded text-[10px] font-bold bg-muted text-foreground border border-border">
+                              {programsById.get(q.program_id)?.name}
+                            </span>
+                          )}
+                          <span className={`inline-flex px-2 py-0.5 rounded text-[10px] font-extrabold border ${q.category === 'TWK'
+                              ? 'bg-rose-500/15 text-rose-600 dark:text-rose-400 border-rose-500/30'
+                              : q.category === 'TIU'
+                                ? 'bg-indigo-500/15 text-indigo-600 dark:text-indigo-400 border-indigo-500/30'
+                                : 'bg-emerald-500/15 text-emerald-600 dark:text-emerald-400 border-emerald-500/30'
+                            }`}>
+                            {q.category}
                           </span>
-                        )}
-                        <span className={`inline-flex px-2 py-0.5 rounded text-[10px] font-extrabold border ${
-                          q.category === 'TWK'
-                            ? 'bg-rose-500/15 text-rose-600 dark:text-rose-400 border-rose-500/30'
-                            : q.category === 'TIU'
-                            ? 'bg-indigo-500/15 text-indigo-600 dark:text-indigo-400 border-indigo-500/30'
-                            : 'bg-emerald-500/15 text-emerald-600 dark:text-emerald-400 border-emerald-500/30'
-                        }`}>
-                          {q.category}
-                        </span>
-                        {q.sub_category && (
-                          <span className="inline-flex px-2 py-0.5 rounded text-[10px] font-extrabold bg-slate-500/10 text-slate-600 dark:text-slate-400 border border-slate-500/20">
-                            {q.sub_category}
+                          {q.sub_category && (
+                            <span className="inline-flex px-2 py-0.5 rounded text-[10px] font-extrabold bg-slate-500/10 text-slate-600 dark:text-slate-400 border border-slate-500/20">
+                              {q.sub_category}
+                            </span>
+                          )}
+                          <span className={`inline-flex px-2 py-0.5 rounded text-[10px] font-extrabold border ${q.difficulty === 'MUDAH'
+                              ? 'bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 border-emerald-500/20'
+                              : q.difficulty === 'SULIT'
+                                ? 'bg-rose-500/10 text-rose-600 dark:text-rose-400 border-rose-500/20'
+                                : 'bg-amber-500/10 text-amber-600 dark:text-amber-400 border-amber-500/20'
+                            }`}>
+                            {q.difficulty || 'SEDANG'}
                           </span>
-                        )}
-                        <span className={`inline-flex px-2 py-0.5 rounded text-[10px] font-extrabold border ${
-                          q.difficulty === 'MUDAH'
-                            ? 'bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 border-emerald-500/20'
-                            : q.difficulty === 'SULIT'
-                            ? 'bg-rose-500/10 text-rose-600 dark:text-rose-400 border-rose-500/20'
-                            : 'bg-amber-500/10 text-amber-600 dark:text-amber-400 border-amber-500/20'
-                        }`}>
-                          {q.difficulty || 'SEDANG'}
-                        </span>
-                        <span className={`inline-flex px-2 py-0.5 rounded text-[10px] font-extrabold border ${
-                          (q.type || 'FREE') === 'PREMIUM'
-                            ? 'bg-amber-500/10 text-amber-600 dark:text-amber-400 border-amber-500/20'
-                            : 'bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 border-emerald-500/20'
-                        }`}>
-                          {(q.type || 'FREE') === 'PREMIUM' ? 'Eksklusif' : 'Free'}
-                        </span>
-                        {q.category !== 'TKP' ? (
-                          <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded text-[10px] font-bold bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 border border-emerald-500/20">
-                            Kunci: {q.correct_option}
+                          <span className={`inline-flex px-2 py-0.5 rounded text-[10px] font-extrabold border ${(q.type || 'FREE') === 'PREMIUM'
+                              ? 'bg-amber-500/10 text-amber-600 dark:text-amber-400 border-amber-500/20'
+                              : 'bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 border-emerald-500/20'
+                            }`}>
+                            {(q.type || 'FREE') === 'PREMIUM' ? 'Eksklusif' : 'Free'}
                           </span>
-                        ) : (
-                          <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded text-[10px] font-bold bg-amber-500/10 text-amber-600 dark:text-amber-400 border border-amber-500/20">
-                            TKP Skala Poin
+                          {q.category !== 'TKP' ? (
+                            <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded text-[10px] font-bold bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 border border-emerald-500/20">
+                              Kunci: {q.correct_option}
+                            </span>
+                          ) : (
+                            <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded text-[10px] font-bold bg-amber-500/10 text-amber-600 dark:text-amber-400 border border-amber-500/20">
+                              TKP Skala Poin
+                            </span>
+                          )}
+                          <span className="text-[11px] text-muted-foreground font-mono truncate">
+                            ID: {q.id}
                           </span>
-                        )}
-                        <span className="text-[11px] text-muted-foreground font-mono truncate">
-                          ID: {q.id}
-                        </span>
-                        {q.image_url && (
-                          <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded text-[10px] font-bold bg-indigo-500/10 text-indigo-600 dark:text-indigo-400 border border-indigo-500/20">
-                            Bergambar
-                          </span>
-                        )}
-                      </div>
-                      
-                      <div className="flex items-start gap-3">
-                        {q.image_url && (
-                          <div className="w-12 h-12 rounded-lg border border-border overflow-hidden bg-muted shrink-0 flex items-center justify-center p-0.5">
-                            <img src={q.image_url} alt="Thumbnail" className="max-h-full max-w-full object-contain rounded" />
+                          {q.image_url && (
+                            <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded text-[10px] font-bold bg-indigo-500/10 text-indigo-600 dark:text-indigo-400 border border-indigo-500/20">
+                              Bergambar
+                            </span>
+                          )}
+                        </div>
+
+                        <div className="flex items-start gap-3">
+                          {q.image_url && (
+                            <div className="w-12 h-12 rounded-lg border border-border overflow-hidden bg-muted shrink-0 flex items-center justify-center p-0.5">
+                              <img src={q.image_url} alt="Thumbnail" className="max-h-full max-w-full object-contain rounded" />
+                            </div>
+                          )}
+                          <div className="space-y-1 flex-1">
+                            <div className="text-sm font-semibold text-foreground leading-relaxed">
+                              <MathText text={q.question_text} />
+                            </div>
                           </div>
-                        )}
-                        <div className="space-y-1 flex-1">
-                          <div className="text-sm font-semibold text-foreground leading-relaxed">
-                            <MathText text={q.question_text} />
-                          </div>
+                        </div>
+
+                        {/* Display options list in condensed format */}
+                        <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 gap-2 pt-1 text-xs text-muted-foreground">
+                          <p className="truncate"><span className="font-bold text-foreground">A:</span> {q.option_a} {q.category === 'TKP' && `(${q.scale_points?.A || 0}p)`}</p>
+                          <p className="truncate"><span className="font-bold text-foreground">B:</span> {q.option_b} {q.category === 'TKP' && `(${q.scale_points?.B || 0}p)`}</p>
+                          <p className="truncate"><span className="font-bold text-foreground">C:</span> {q.option_c} {q.category === 'TKP' && `(${q.scale_points?.C || 0}p)`}</p>
+                          <p className="truncate"><span className="font-bold text-foreground">D:</span> {q.option_d} {q.category === 'TKP' && `(${q.scale_points?.D || 0}p)`}</p>
+                          <p className="truncate"><span className="font-bold text-foreground">E:</span> {q.option_e} {q.category === 'TKP' && `(${q.scale_points?.E || 0}p)`}</p>
                         </div>
                       </div>
 
-                      {/* Display options list in condensed format */}
-                      <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 gap-2 pt-1 text-xs text-muted-foreground">
-                        <p className="truncate"><span className="font-bold text-foreground">A:</span> {q.option_a} {q.category === 'TKP' && `(${q.scale_points?.A || 0}p)`}</p>
-                        <p className="truncate"><span className="font-bold text-foreground">B:</span> {q.option_b} {q.category === 'TKP' && `(${q.scale_points?.B || 0}p)`}</p>
-                        <p className="truncate"><span className="font-bold text-foreground">C:</span> {q.option_c} {q.category === 'TKP' && `(${q.scale_points?.C || 0}p)`}</p>
-                        <p className="truncate"><span className="font-bold text-foreground">D:</span> {q.option_d} {q.category === 'TKP' && `(${q.scale_points?.D || 0}p)`}</p>
-                        <p className="truncate"><span className="font-bold text-foreground">E:</span> {q.option_e} {q.category === 'TKP' && `(${q.scale_points?.E || 0}p)`}</p>
+                      {/* Right side actions */}
+                      <div className="flex items-center gap-2 shrink-0 md:pt-1 self-end md:self-auto border-t border-border pt-3 md:border-t-0">
+                        <Button
+                          variant="outline"
+                          size="sm"
+                          onClick={() => setViewingQuestion(q)}
+                          className="h-9 px-3 rounded-lg border-border hover:bg-slate-100 dark:hover:bg-slate-800 text-muted-foreground hover:text-foreground font-semibold flex items-center gap-1.5"
+                        >
+                          <Eye className="h-4 w-4" /> Lihat
+                        </Button>
+                        <Button
+                          variant="outline"
+                          size="sm"
+                          onClick={() => handleEdit(q)}
+                          className="h-9 px-3 rounded-lg border-border hover:bg-indigo-50 hover:text-indigo-600 dark:hover:bg-indigo-950/20 dark:hover:text-indigo-400 text-muted-foreground font-semibold flex items-center gap-1.5"
+                        >
+                          <Edit className="h-4 w-4" /> Edit
+                        </Button>
+                        <Button
+                          variant="outline"
+                          size="sm"
+                          onClick={() => handleDelete(q.id)}
+                          className="h-9 px-3 rounded-lg border-border hover:bg-rose-50 hover:text-rose-600 dark:hover:bg-rose-950/20 dark:hover:text-rose-400 text-muted-foreground font-semibold flex items-center gap-1.5"
+                        >
+                          <Trash2 className="h-4 w-4" /> Hapus
+                        </Button>
                       </div>
                     </div>
-
-                    {/* Right side actions */}
-                    <div className="flex items-center gap-2 shrink-0 md:pt-1 self-end md:self-auto border-t border-border pt-3 md:border-t-0">
-                      <Button 
-                        variant="outline" 
-                        size="sm" 
-                        onClick={() => setViewingQuestion(q)}
-                        className="h-9 px-3 rounded-lg border-border hover:bg-slate-100 dark:hover:bg-slate-800 text-muted-foreground hover:text-foreground font-semibold flex items-center gap-1.5"
-                      >
-                        <Eye className="h-4 w-4" /> Lihat
-                      </Button>
-                      <Button 
-                        variant="outline" 
-                        size="sm" 
-                        onClick={() => handleEdit(q)}
-                        className="h-9 px-3 rounded-lg border-border hover:bg-indigo-50 hover:text-indigo-600 dark:hover:bg-indigo-950/20 dark:hover:text-indigo-400 text-muted-foreground font-semibold flex items-center gap-1.5"
-                      >
-                        <Edit className="h-4 w-4" /> Edit
-                      </Button>
-                      <Button 
-                        variant="outline" 
-                        size="sm" 
-                        onClick={() => handleDelete(q.id)}
-                        className="h-9 px-3 rounded-lg border-border hover:bg-rose-50 hover:text-rose-600 dark:hover:bg-rose-950/20 dark:hover:text-rose-400 text-muted-foreground font-semibold flex items-center gap-1.5"
-                      >
-                        <Trash2 className="h-4 w-4" /> Hapus
-                      </Button>
-                    </div>
-                  </div>
-                ))}
-              </div>
-            </div>
-            
-            {/* Pagination Controls */}
-            {totalPages > 1 && (
-              <div className="flex flex-col sm:flex-row items-center justify-between gap-4 border-t border-border pt-4 mt-4">
-                <p className="text-xs text-muted-foreground font-semibold">
-                  Menampilkan <span className="text-foreground">{(currentPage - 1) * ITEMS_PER_PAGE + 1}</span> sampai{' '}
-                  <span className="text-foreground">
-                    {Math.min(currentPage * ITEMS_PER_PAGE, filteredQuestions.length)}
-                  </span>{' '}
-                  dari <span className="text-foreground">{filteredQuestions.length}</span> soal
-                </p>
-                
-                <div className="flex items-center gap-1.5 font-semibold">
-                  <Button
-                    variant="outline"
-                    size="sm"
-                    onClick={() => setCurrentPage(prev => Math.max(prev - 1, 1))}
-                    disabled={currentPage === 1}
-                    className="h-8 rounded-lg border-border text-xs"
-                  >
-                    <ChevronLeft className="h-3.5 w-3.5 mr-1" />
-                    Sebelumnya
-                  </Button>
-                  
-                  {/* Render page numbers */}
-                  <div className="hidden sm:flex items-center gap-1">
-                    {Array.from({ length: totalPages }, (_, idx) => idx + 1).map((page) => {
-                      if (
-                        page === 1 ||
-                        page === totalPages ||
-                        Math.abs(page - currentPage) <= 1
-                      ) {
-                        return (
-                          <Button
-                            key={page}
-                            variant={currentPage === page ? 'default' : 'outline'}
-                            size="sm"
-                            onClick={() => setCurrentPage(page)}
-                            className={`h-8 w-8 rounded-lg text-xs font-bold ${
-                              currentPage === page
-                                ? 'bg-indigo-600 hover:bg-indigo-700 text-white border-transparent'
-                                : 'border-border'
-                            }`}
-                          >
-                            {page}
-                          </Button>
-                        );
-                      } else if (
-                        (page === 2 && currentPage > 3) ||
-                        (page === totalPages - 1 && currentPage < totalPages - 2)
-                      ) {
-                        return (
-                          <span key={page} className="text-xs text-muted-foreground px-1 font-bold">
-                            ...
-                          </span>
-                        );
-                      }
-                      return null;
-                    })}
-                  </div>
-
-                  <Button
-                    variant="outline"
-                    size="sm"
-                    onClick={() => setCurrentPage(prev => Math.min(prev + 1, totalPages))}
-                    disabled={currentPage === totalPages}
-                    className="h-8 rounded-lg border-border text-xs"
-                  >
-                    Berikutnya
-                    <ChevronRight className="h-3.5 w-3.5 ml-1" />
-                  </Button>
+                  ))}
                 </div>
               </div>
-            )}
+
+              {/* Pagination Controls */}
+              {totalPages > 1 && (
+                <div className="flex flex-col sm:flex-row items-center justify-between gap-4 border-t border-border pt-4 mt-4">
+                  <p className="text-xs text-muted-foreground font-semibold">
+                    Menampilkan <span className="text-foreground">{(currentPage - 1) * ITEMS_PER_PAGE + 1}</span> sampai{' '}
+                    <span className="text-foreground">
+                      {Math.min(currentPage * ITEMS_PER_PAGE, filteredQuestions.length)}
+                    </span>{' '}
+                    dari <span className="text-foreground">{filteredQuestions.length}</span> soal
+                  </p>
+
+                  <div className="flex items-center gap-1.5 font-semibold">
+                    <Button
+                      variant="outline"
+                      size="sm"
+                      onClick={() => setCurrentPage(prev => Math.max(prev - 1, 1))}
+                      disabled={currentPage === 1}
+                      className="h-8 rounded-lg border-border text-xs"
+                    >
+                      <ChevronLeft className="h-3.5 w-3.5 mr-1" />
+                      Sebelumnya
+                    </Button>
+
+                    {/* Render page numbers */}
+                    <div className="hidden sm:flex items-center gap-1">
+                      {Array.from({ length: totalPages }, (_, idx) => idx + 1).map((page) => {
+                        if (
+                          page === 1 ||
+                          page === totalPages ||
+                          Math.abs(page - currentPage) <= 1
+                        ) {
+                          return (
+                            <Button
+                              key={page}
+                              variant={currentPage === page ? 'default' : 'outline'}
+                              size="sm"
+                              onClick={() => setCurrentPage(page)}
+                              className={`h-8 w-8 rounded-lg text-xs font-bold ${currentPage === page
+                                  ? 'bg-indigo-600 hover:bg-indigo-700 text-white border-transparent'
+                                  : 'border-border'
+                                }`}
+                            >
+                              {page}
+                            </Button>
+                          );
+                        } else if (
+                          (page === 2 && currentPage > 3) ||
+                          (page === totalPages - 1 && currentPage < totalPages - 2)
+                        ) {
+                          return (
+                            <span key={page} className="text-xs text-muted-foreground px-1 font-bold">
+                              ...
+                            </span>
+                          );
+                        }
+                        return null;
+                      })}
+                    </div>
+
+                    <Button
+                      variant="outline"
+                      size="sm"
+                      onClick={() => setCurrentPage(prev => Math.min(prev + 1, totalPages))}
+                      disabled={currentPage === totalPages}
+                      className="h-8 rounded-lg border-border text-xs"
+                    >
+                      Berikutnya
+                      <ChevronRight className="h-3.5 w-3.5 ml-1" />
+                    </Button>
+                  </div>
+                </div>
+              )}
             </>
           ) : (
             <div className="text-center py-12 border border-dashed border-border rounded-xl bg-muted/10">
@@ -1596,13 +1606,12 @@ export default function AdminQuestionsPage() {
                       {viewingQuestion.sub_category}
                     </span>
                   )}
-                  <span className={`inline-flex px-2 py-0.5 rounded text-[10px] font-extrabold border ${
-                    viewingQuestion.difficulty === 'MUDAH'
+                  <span className={`inline-flex px-2 py-0.5 rounded text-[10px] font-extrabold border ${viewingQuestion.difficulty === 'MUDAH'
                       ? 'bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 border-emerald-500/20'
                       : viewingQuestion.difficulty === 'SULIT'
-                      ? 'bg-rose-500/10 text-rose-600 dark:text-rose-400 border-rose-500/20'
-                      : 'bg-amber-500/10 text-amber-600 dark:text-amber-400 border-amber-500/20'
-                  }`}>
+                        ? 'bg-rose-500/10 text-rose-600 dark:text-rose-400 border-rose-500/20'
+                        : 'bg-amber-500/10 text-amber-600 dark:text-amber-400 border-amber-500/20'
+                    }`}>
                     {viewingQuestion.difficulty || 'SEDANG'}
                   </span>
                 </DialogTitle>
@@ -1634,7 +1643,7 @@ export default function AdminQuestionsPage() {
                       const optText = viewingQuestion[optKey] as string;
                       const imageKey = `option_${opt.toLowerCase()}_image_url` as keyof typeof viewingQuestion;
                       const optionImageUrl = viewingQuestion[imageKey] as string | undefined | null;
-                      
+
                       const isCorrect = viewingQuestion.category !== 'TKP' && viewingQuestion.correct_option === opt;
                       const tkpPoints = viewingQuestion.category === 'TKP' && viewingQuestion.scale_points
                         ? viewingQuestion.scale_points[opt] || 0
@@ -1645,14 +1654,14 @@ export default function AdminQuestionsPage() {
                           key={opt}
                           className={cn(
                             "p-3 rounded-lg border text-sm flex items-start gap-3 transition-colors",
-                            isCorrect 
+                            isCorrect
                               ? "bg-emerald-500/10 border-emerald-500/30 text-emerald-950 dark:text-emerald-300"
                               : "bg-muted/10 border-border text-foreground"
                           )}
                         >
                           <span className={cn(
                             "h-6 w-6 shrink-0 rounded-full flex items-center justify-center font-bold text-xs border",
-                            isCorrect 
+                            isCorrect
                               ? "bg-emerald-600 border-transparent text-white"
                               : "border-border text-muted-foreground bg-background"
                           )}>
@@ -1699,7 +1708,7 @@ export default function AdminQuestionsPage() {
               </div>
 
               <DialogFooter className="border-t border-border pt-4">
-                <Button 
+                <Button
                   onClick={() => setViewingQuestion(null)}
                   className="w-full sm:w-auto font-bold bg-indigo-600 hover:bg-indigo-700 text-white"
                 >
@@ -1723,45 +1732,76 @@ export default function AdminQuestionsPage() {
 
           <div className="space-y-4 py-4 flex-1">
             {/* Konfigurasi Default */}
-            <div className="grid grid-cols-1 md:grid-cols-4 gap-4 p-4 border border-border rounded-xl bg-muted/10">
+            <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-5 gap-4 p-4 border border-border rounded-xl bg-muted/10">
               <div className="space-y-1.5">
-                <Label htmlFor="import_category" className="text-xs font-bold text-muted-foreground uppercase">1. Kategori Default *</Label>
-                <select 
-                  id="import_category"
-                  value={importCategory}
+                <Label htmlFor="import_program" className="text-xs font-bold text-muted-foreground uppercase">1. Program *</Label>
+                <select
+                  id="import_program"
+                  value={importProgramId}
                   onChange={(e) => {
-                    const newCat = e.target.value as 'TWK' | 'TIU' | 'TKP';
-                    let defaultSub = 'Nasionalisme';
-                    if (newCat === 'TIU') defaultSub = 'Analogi';
-                    else if (newCat === 'TKP') defaultSub = 'Pelayanan Publik';
-                    setImportCategory(newCat);
+                    const nextProgId = e.target.value;
+                    const cats = categoriesByProgram.get(nextProgId) || [];
+                    const firstCat = cats[0]?.code || 'TWK';
+                    const defaultSub = (SUB_CATEGORIES as Record<string, string[]>)[firstCat]?.[0] || '';
+                    setImportProgramId(nextProgId);
+                    setImportCategory(firstCat);
                     setImportSubCategory(defaultSub);
                   }}
                   className="w-full h-9 rounded-lg border border-input bg-card px-3 text-xs transition-colors outline-none focus:ring-1 focus:ring-indigo-500 text-foreground cursor-pointer"
                 >
-                  <option value="TWK">TWK</option>
-                  <option value="TIU">TIU</option>
-                  <option value="TKP">TKP</option>
-                </select>
-              </div>
-
-              <div className="space-y-1.5">
-                <Label htmlFor="import_sub_category" className="text-xs font-bold text-muted-foreground uppercase">2. Sub Kategori Default *</Label>
-                <select 
-                  id="import_sub_category"
-                  value={importSubCategory}
-                  onChange={(e) => setImportSubCategory(e.target.value)}
-                  className="w-full h-9 rounded-lg border border-input bg-card px-3 text-xs transition-colors outline-none focus:ring-1 focus:ring-indigo-500 text-foreground cursor-pointer"
-                >
-                  {SUB_CATEGORIES[importCategory].map(sub => (
-                    <option key={sub} value={sub}>{sub}</option>
+                  {programs.map((p) => (
+                    <option key={p.id} value={p.id}>{p.name}</option>
                   ))}
                 </select>
               </div>
 
               <div className="space-y-1.5">
-                <Label htmlFor="import_difficulty" className="text-xs font-bold text-muted-foreground uppercase">3. Kesulitan Default *</Label>
-                <select 
+                <Label htmlFor="import_category" className="text-xs font-bold text-muted-foreground uppercase">2. Kategori Default *</Label>
+                <select
+                  id="import_category"
+                  value={importCategory}
+                  onChange={(e) => {
+                    const newCat = e.target.value;
+                    const defaultSub = (SUB_CATEGORIES as Record<string, string[]>)[newCat]?.[0] || '';
+                    setImportCategory(newCat);
+                    setImportSubCategory(defaultSub);
+                  }}
+                  className="w-full h-9 rounded-lg border border-input bg-card px-3 text-xs transition-colors outline-none focus:ring-1 focus:ring-indigo-500 text-foreground cursor-pointer"
+                >
+                  {availableImportCategories.map((c) => (
+                    <option key={c.code} value={c.code}>{c.code}</option>
+                  ))}
+                </select>
+              </div>
+
+              <div className="space-y-1.5">
+                <Label htmlFor="import_sub_category" className="text-xs font-bold text-muted-foreground uppercase">3. Sub Kategori</Label>
+                {importSubList ? (
+                  <select
+                    id="import_sub_category"
+                    value={importSubCategory}
+                    onChange={(e) => setImportSubCategory(e.target.value)}
+                    className="w-full h-9 rounded-lg border border-input bg-card px-3 text-xs transition-colors outline-none focus:ring-1 focus:ring-indigo-500 text-foreground cursor-pointer"
+                  >
+                    {importSubList.map(sub => (
+                      <option key={sub} value={sub}>{sub}</option>
+                    ))}
+                  </select>
+                ) : (
+                  <Input
+                    id="import_sub_category"
+                    type="text"
+                    value={importSubCategory}
+                    onChange={(e) => setImportSubCategory(e.target.value)}
+                    placeholder="Opsional (mis: Penalaran)"
+                    className="h-9 bg-card border-input text-xs"
+                  />
+                )}
+              </div>
+
+              <div className="space-y-1.5">
+                <Label htmlFor="import_difficulty" className="text-xs font-bold text-muted-foreground uppercase">4. Kesulitan Default *</Label>
+                <select
                   id="import_difficulty"
                   value={importDifficulty}
                   onChange={(e) => setImportDifficulty(e.target.value as any)}
@@ -1774,8 +1814,8 @@ export default function AdminQuestionsPage() {
               </div>
 
               <div className="space-y-1.5">
-                <Label htmlFor="import_type" className="text-xs font-bold text-muted-foreground uppercase">4. Tipe Akses Default *</Label>
-                <select 
+                <Label htmlFor="import_type" className="text-xs font-bold text-muted-foreground uppercase">5. Tipe Akses Default *</Label>
+                <select
                   id="import_type"
                   value={importType}
                   onChange={(e) => setImportType(e.target.value as any)}
@@ -1790,7 +1830,7 @@ export default function AdminQuestionsPage() {
             {/* Area Input Teks Soal Mentah */}
             <div className="space-y-1.5">
               <Label className="text-xs font-bold text-muted-foreground uppercase">Tempel Teks Soal Mentah Disini</Label>
-              <textarea 
+              <textarea
                 rows={10}
                 value={importText}
                 onChange={(e) => setImportText(e.target.value)}
@@ -1820,8 +1860,8 @@ Pembahasan: Dasar negara Indonesia adalah Pancasila.`}
               <span className="text-[10px] text-muted-foreground">
                 Format: Gunakan angka ikuti titik (misal `1. `) di setiap awal soal baru.
               </span>
-              <Button 
-                type="button" 
+              <Button
+                type="button"
                 onClick={handleParseQuestions}
                 className="bg-indigo-600 hover:bg-indigo-700 text-white font-bold text-xs h-9 px-4 rounded-xl"
               >
@@ -1835,13 +1875,12 @@ Pembahasan: Dasar negara Indonesia adalah Pancasila.`}
                 <h4 className="text-xs font-bold text-foreground">Hasil Pratinjau ({parsedQuestions.length} Soal Terdeteksi)</h4>
                 <div className="space-y-2 max-h-60 overflow-y-auto pr-1">
                   {parsedQuestions.map((q, idx) => (
-                    <div 
-                      key={idx} 
-                      className={`p-3 border rounded-lg text-xs transition-colors ${
-                        q.isValid 
-                          ? 'bg-emerald-500/[0.02] border-emerald-500/20' 
+                    <div
+                      key={idx}
+                      className={`p-3 border rounded-lg text-xs transition-colors ${q.isValid
+                          ? 'bg-emerald-500/[0.02] border-emerald-500/20'
                           : 'bg-rose-500/[0.02] border-rose-500/20'
-                      }`}
+                        }`}
                     >
                       <div className="flex justify-between items-start gap-2">
                         <span className="font-extrabold text-foreground">Soal #{q.rawIndex || (idx + 1)}</span>
@@ -1852,7 +1891,7 @@ Pembahasan: Dasar negara Indonesia adalah Pancasila.`}
                         )}
                       </div>
                       <p className="mt-1 text-foreground font-semibold line-clamp-1">{q.question_text || '(Pertanyaan Kosong)'}</p>
-                      
+
                       {q.isValid ? (
                         <div className="mt-2 grid grid-cols-2 sm:grid-cols-3 md:grid-cols-6 gap-2 text-[10px] text-muted-foreground font-mono">
                           <span className="truncate">A: {q.option_a} {importCategory === 'TKP' && `(${q.scale_points?.A || 0}p)`}</span>
@@ -1877,8 +1916,8 @@ Pembahasan: Dasar negara Indonesia adalah Pancasila.`}
           </div>
 
           <DialogFooter className="border-t border-border pt-4 flex gap-2 justify-end">
-            <Button 
-              variant="outline" 
+            <Button
+              variant="outline"
               onClick={() => {
                 setIsImportOpen(false);
                 setImportText('');
@@ -1889,7 +1928,7 @@ Pembahasan: Dasar negara Indonesia adalah Pancasila.`}
             >
               Batalkan
             </Button>
-            <Button 
+            <Button
               onClick={handleSaveBulk}
               disabled={isImporting || parsedQuestions.filter(q => q.isValid).length === 0}
               className="bg-indigo-600 hover:bg-indigo-700 text-white font-bold rounded-xl"
@@ -1909,12 +1948,11 @@ Pembahasan: Dasar negara Indonesia adalah Pancasila.`}
             handleSaveDrawing(blob, activeDrawingField);
           }
         }}
-        title={`Buat Diagram / Bentuk (${
-          activeDrawingField === 'image_url' ? 'Soal Utama' :
-          activeDrawingField === 'explanation_image_url' ? 'Penjelasan Soal' :
-          activeDrawingField?.startsWith('option_') ? `Pilihan ${activeDrawingField.split('_')[1].toUpperCase()}` :
-          'Gambar'
-        })`}
+        title={`Buat Diagram / Bentuk (${activeDrawingField === 'image_url' ? 'Soal Utama' :
+            activeDrawingField === 'explanation_image_url' ? 'Penjelasan Soal' :
+              activeDrawingField?.startsWith('option_') ? `Pilihan ${activeDrawingField.split('_')[1].toUpperCase()}` :
+                'Gambar'
+          })`}
       />
 
     </div>

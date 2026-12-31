@@ -326,7 +326,7 @@ export default function ExamInstructionPage() {
           try {
             bankQuestions = await fetchQuestionsInBatches<Question>(supabase, {
               programId: examPackage.program_id,
-              onlyFree: examPackage.type !== 'PREMIUM',
+              onlyFree: true,
             });
           } catch (fetchErr) {
             console.warn('Batch question fetch failed:', fetchErr);
@@ -339,7 +339,7 @@ export default function ExamInstructionPage() {
                 const matchProgram = !examPackage.program_id || !q.program_id || q.program_id === examPackage.program_id;
                 const matchCat = !cfg.category || q.category === cfg.category;
                 const matchDiff = !cfg.difficulty || cfg.difficulty === 'ALL' || q.difficulty === cfg.difficulty;
-                const matchType = examPackage.type === 'PREMIUM' || (q.type || 'FREE') === 'FREE';
+                const matchType = (q.type || 'FREE') === 'FREE';
                 return matchProgram && matchCat && matchDiff && matchType;
               });
               picked.push(...pickBalancedQuestionsBySubCategory(pool, cfg.count || 0));
@@ -350,7 +350,7 @@ export default function ExamInstructionPage() {
               const { data: rpcData, error: rpcError } = await supabase.rpc('get_random_program_questions', {
                 p_program_id: examPackage.program_id || null,
                 p_category_counts: customCategoryCounts,
-                p_only_free: examPackage.type !== 'PREMIUM',
+                p_only_free: true,
               });
               if (rpcError) throw rpcError;
               if (rpcData && rpcData.length > 0) {
@@ -365,7 +365,7 @@ export default function ExamInstructionPage() {
           try {
             bankQuestions = await fetchQuestionsInBatches<Question>(supabase, {
               programId: examPackage.program_id,
-              onlyFree: examPackage.type !== 'PREMIUM',
+              onlyFree: true,
             });
           } catch (fetchErr) {
             console.warn('Batch question fetch failed:', fetchErr);
@@ -379,7 +379,7 @@ export default function ExamInstructionPage() {
                 if (pickedIds.has(q.id)) return false;
                 const matchesProgram = !examPackage.program_id || !q.program_id || q.program_id === examPackage.program_id;
                 const matchesCategory = q.category === category;
-                const matchesType = examPackage.type === 'PREMIUM' || (q.type || 'FREE') === 'FREE';
+                const matchesType = (q.type || 'FREE') === 'FREE';
                 return matchesProgram && matchesCategory && matchesType;
               });
 
@@ -420,7 +420,7 @@ export default function ExamInstructionPage() {
                 p_tkp_mudah: examPackage.tkp_mudah || 0,
                 p_tkp_sedang: examPackage.tkp_sedang || 0,
                 p_tkp_sulit: examPackage.tkp_sulit || 0,
-                p_only_free: examPackage.type !== 'PREMIUM',
+                p_only_free: true,
               });
               if (rpcError) throw rpcError;
               if (rpcData && rpcData.length > 0) {
