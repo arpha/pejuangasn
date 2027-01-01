@@ -126,6 +126,8 @@ export default function AdminTryoutManagementPage() {
   const [questionCategoryFilter, setQuestionCategoryFilter] = useState('ALL');
   const [questionDifficultyFilter, setQuestionDifficultyFilter] = useState('ALL');
   const [questionTypeFilter, setQuestionTypeFilter] = useState('ALL');
+  const [selectedBankIds, setSelectedBankIds] = useState<string[]>([]);
+  const [isBulkLinking, setIsBulkLinking] = useState(false);
 
   // Randomizer State
   const [isRandomizerOpen, setIsRandomizerOpen] = useState(false);
@@ -408,9 +410,51 @@ export default function AdminTryoutManagementPage() {
       if (error) throw error;
 
       await syncPackageQuestions(selectedPkgId);
+      setSelectedBankIds((prev) => prev.filter((id) => id !== qId));
       toast.success('Soal berhasil dikaitkan!', { id: toastId });
     } catch (err: any) {
       toast.error('Gagal mengaitkan soal: ' + err.message, { id: toastId });
+    }
+  };
+
+  // Toggle single question selection in Bank Soal tab
+  const toggleSelectBankQuestion = (qId: string) => {
+    setSelectedBankIds((prev) =>
+      prev.includes(qId) ? prev.filter((id) => id !== qId) : [...prev, qId]
+    );
+  };
+
+  // Bulk add selected questions from Bank Soal
+  const handleBulkLinkQuestions = async () => {
+    if (!selectedPkgId || selectedBankIds.length === 0 || isBulkLinking) return;
+
+    const uniqueNewIds = selectedBankIds.filter((id) => !linkedQuestionIds.has(id));
+    if (uniqueNewIds.length === 0) {
+      setSelectedBankIds([]);
+      return;
+    }
+
+    setIsBulkLinking(true);
+    const toastId = toast.loading(`Menambahkan ${uniqueNewIds.length} soal ke paket...`);
+    try {
+      const startOrder = currentPkgRelations.length + 1;
+      const payload = uniqueNewIds.map((qId, idx) => ({
+        exam_id: selectedPkgId,
+        question_id: qId,
+        order_index: startOrder + idx,
+      }));
+
+      const { error } = await supabase.from('exam_questions').insert(payload);
+      if (error) throw error;
+
+      await syncPackageQuestions(selectedPkgId);
+      setSelectedBankIds([]);
+      toast.success(`${uniqueNewIds.length} soal berhasil ditambahkan!`, { id: toastId });
+    } catch (err: unknown) {
+      const error = err as Error;
+      toast.error('Gagal menambahkan soal terpilih: ' + (error.message || 'Terjadi kesalahan'), { id: toastId });
+    } finally {
+      setIsBulkLinking(false);
     }
   };
 
@@ -897,6 +941,7 @@ export default function AdminTryoutManagementPage() {
                         onClick={() => {
                           setSelectedPkgId(pkg.id);
                           setIsEditingPkg(false);
+                          setSelectedBankIds([]);
                         }}
                         className={`w-full text-left p-4 transition-colors flex flex-col gap-1.5 focus:outline-none ${
                           isSelected 
@@ -2520,46 +2565,124 @@ export default function AdminTryoutManagementPage() {
                             <Loader2 className="h-8 w-8 animate-spin text-muted-foreground" />
                           </div>
                         ) : filteredBankQuestions.length > 0 ? (
-                          <div className="space-y-4 max-h-[400px] overflow-y-auto pr-2 divide-y divide-border">
-                            {filteredBankQuestions.map((q) => (
-                              <div key={q.id} className="pt-4 first:pt-0 flex items-start gap-4 justify-between">
-                                <div className="space-y-1.5 flex-1 min-w-0">
-                                  <div className="flex items-center gap-2">
-                                    <span className="text-[10px] font-bold px-2 py-0.5 rounded bg-indigo-500/10 text-indigo-600 dark:text-indigo-400 border border-indigo-500/20">
-                                      {q.category}
-                                    </span>
-                                    <span className={`text-[10px] font-bold px-2 py-0.5 rounded ${
-                                      q.difficulty === 'MUDAH' 
-                                        ? 'bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 border border-emerald-500/20' 
-                                        : q.difficulty === 'SULIT'
-                                        ? 'bg-rose-500/10 text-rose-600 dark:text-rose-400 border border-rose-500/20'
-                                        : 'bg-amber-500/10 text-amber-600 dark:text-amber-400 border-amber-500/20'
-                                    }`}>
-                                      {q.difficulty || 'SEDANG'}
-                                    </span>
-                                    <span className={`text-[10px] font-bold px-2 py-0.5 rounded border ${
-                                      (q.type || 'FREE') === 'PREMIUM'
-                                        ? 'bg-amber-500/10 text-amber-600 dark:text-amber-400 border-amber-500/20'
-                                        : 'bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 border-emerald-500/20'
-                                    }`}>
-                                      {(q.type || 'FREE') === 'PREMIUM' ? 'Eksklusif' : 'Free'}
-                                    </span>
-                                  </div>
-                                  <p className="text-xs text-muted-foreground font-medium line-clamp-2 leading-relaxed">
-                                    {q.question_text}
-                                  </p>
-                                </div>
-                                <Button
-                                  type="button"
-                                  variant="outline"
-                                  size="sm"
-                                  onClick={() => handleLinkQuestion(q.id)}
-                                  className="border-indigo-600 text-indigo-600 hover:bg-indigo-50 dark:hover:bg-indigo-950/20 font-bold shrink-0 self-center text-xs h-8"
-                                >
-                                  + Tambah
-                                </Button>
+                          <div className="space-y-4">
+                            {/* Multi-Select Bulk Action Bar */}
+                            <div className="flex flex-wrap items-center justify-between gap-3 p-3 rounded-xl border border-border bg-muted/20">
+                              <label className="inline-flex items-center gap-2.5 text-xs font-bold text-foreground cursor-pointer select-none">
+                                <input
+                                  type="checkbox"
+                                  checked={
+                                    filteredBankQuestions.length > 0 &&
+                                    filteredBankQuestions.every((q) => selectedBankIds.includes(q.id))
+                                  }
+                                  onChange={(e) => {
+                                    if (e.target.checked) {
+                                      const filteredIds = filteredBankQuestions.map((q) => q.id);
+                                      setSelectedBankIds((prev) => Array.from(new Set([...prev, ...filteredIds])));
+                                    } else {
+                                      const filteredSet = new Set(filteredBankQuestions.map((q) => q.id));
+                                      setSelectedBankIds((prev) => prev.filter((id) => !filteredSet.has(id)));
+                                    }
+                                  }}
+                                  className="h-4 w-4 rounded border-border accent-indigo-600 cursor-pointer"
+                                />
+                                <span>Pilih Semua ({filteredBankQuestions.length} soal)</span>
+                              </label>
+
+                              <div className="flex items-center gap-2 flex-wrap">
+                                {selectedBankIds.length > 0 && (
+                                  <>
+                                    <Button
+                                      type="button"
+                                      variant="ghost"
+                                      size="sm"
+                                      onClick={() => setSelectedBankIds([])}
+                                      disabled={isBulkLinking}
+                                      className="h-8 text-xs font-bold text-muted-foreground hover:text-foreground"
+                                    >
+                                      Batal ({selectedBankIds.length})
+                                    </Button>
+                                    <Button
+                                      type="button"
+                                      size="sm"
+                                      onClick={handleBulkLinkQuestions}
+                                      disabled={isBulkLinking}
+                                      className="h-8 px-4 bg-indigo-600 hover:bg-indigo-700 text-white font-bold text-xs shadow-sm"
+                                    >
+                                      {isBulkLinking ? (
+                                        <>
+                                          <Loader2 className="h-3.5 w-3.5 mr-1.5 animate-spin" /> Menambahkan...
+                                        </>
+                                      ) : (
+                                        <>
+                                          <Plus className="h-3.5 w-3.5 mr-1" /> Tambahkan Terpilih ({selectedBankIds.length})
+                                        </>
+                                      )}
+                                    </Button>
+                                  </>
+                                )}
                               </div>
-                            ))}
+                            </div>
+
+                            <div className="space-y-4 max-h-[400px] overflow-y-auto pr-2 divide-y divide-border">
+                              {filteredBankQuestions.map((q) => {
+                                const isChecked = selectedBankIds.includes(q.id);
+                                return (
+                                  <div
+                                    key={q.id}
+                                    className={`pt-4 first:pt-0 flex items-start gap-3 justify-between rounded-lg transition-colors ${
+                                      isChecked ? 'bg-indigo-500/[0.04] px-2 py-2' : ''
+                                    }`}
+                                  >
+                                    <input
+                                      type="checkbox"
+                                      checked={isChecked}
+                                      onChange={() => toggleSelectBankQuestion(q.id)}
+                                      aria-label="Pilih soal"
+                                      className="mt-1 h-4 w-4 rounded border-border accent-indigo-600 cursor-pointer shrink-0"
+                                    />
+                                    <div
+                                      onClick={() => toggleSelectBankQuestion(q.id)}
+                                      className="space-y-1.5 flex-1 min-w-0 cursor-pointer"
+                                    >
+                                      <div className="flex items-center gap-2 flex-wrap">
+                                        <span className="text-[10px] font-bold px-2 py-0.5 rounded bg-indigo-500/10 text-indigo-600 dark:text-indigo-400 border border-indigo-500/20">
+                                          {q.category}
+                                        </span>
+                                        <span className={`text-[10px] font-bold px-2 py-0.5 rounded ${
+                                          q.difficulty === 'MUDAH' 
+                                            ? 'bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 border border-emerald-500/20' 
+                                            : q.difficulty === 'SULIT'
+                                            ? 'bg-rose-500/10 text-rose-600 dark:text-rose-400 border border-rose-500/20'
+                                            : 'bg-amber-500/10 text-amber-600 dark:text-amber-400 border-amber-500/20'
+                                        }`}>
+                                          {q.difficulty || 'SEDANG'}
+                                        </span>
+                                        <span className={`text-[10px] font-bold px-2 py-0.5 rounded border ${
+                                          (q.type || 'FREE') === 'PREMIUM'
+                                            ? 'bg-amber-500/10 text-amber-600 dark:text-amber-400 border-amber-500/20'
+                                            : 'bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 border-emerald-500/20'
+                                        }`}>
+                                          {(q.type || 'FREE') === 'PREMIUM' ? 'Eksklusif' : 'Free'}
+                                        </span>
+                                      </div>
+                                      <p className="text-xs text-muted-foreground font-medium line-clamp-2 leading-relaxed">
+                                        {q.question_text}
+                                      </p>
+                                    </div>
+                                    <Button
+                                      type="button"
+                                      variant="outline"
+                                      size="sm"
+                                      onClick={() => handleLinkQuestion(q.id)}
+                                      className="border-indigo-600 text-indigo-600 hover:bg-indigo-50 dark:hover:bg-indigo-950/20 font-bold shrink-0 self-center text-xs h-8"
+                                    >
+                                      + Tambah
+                                    </Button>
+                                  </div>
+                                );
+                              })}
+                            </div>
                           </div>
                         ) : (
                           <div className="text-center py-12 text-muted-foreground text-sm space-y-2">
