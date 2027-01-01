@@ -1796,6 +1796,21 @@ export default function AdminTryoutManagementPage() {
                   
                   {!isEditingPkg && (
                     <div className="flex flex-wrap gap-2">
+                      {selectedPkg.category === 'KELOMPOK' && (
+                        <Button
+                          type="button"
+                          variant="outline"
+                          size="sm"
+                          onClick={() => {
+                            const inviteUrl = `${window.location.origin}/tryout-akbar/${selectedPkg.id}`;
+                            navigator.clipboard.writeText(inviteUrl);
+                            toast.success('Link undangan Tryout Akbar disalin!');
+                          }}
+                          className="border-amber-500/40 bg-amber-500/10 hover:bg-amber-500/20 text-amber-600 dark:text-amber-400 font-bold text-xs"
+                        >
+                          Salin Link Undangan
+                        </Button>
+                      )}
                       {selectedPkg.category !== 'MANDIRI' && (
                         <Button 
                           type="button"

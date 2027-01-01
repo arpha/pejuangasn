@@ -47,6 +47,7 @@ const fallbackPackages: Package[] = [
 export default function TryoutsPage() {
   const router = useRouter();
   const searchParams = useSearchParams();
+  const initialTab = searchParams.get('tab') === 'kelompok' ? 'kelompok' : 'mandiri';
   const { profile } = useAuthStore();
   const { programs, programsById, canAccessProgram } = useProgramAccess();
   const [selectedProgramId, setSelectedProgramId] = useState<string>('ALL');
@@ -681,7 +682,7 @@ export default function TryoutsPage() {
           <Loader2 className="h-8 w-8 animate-spin text-indigo-600 dark:text-indigo-400" />
         </div>
       ) : (
-        <Tabs defaultValue="mandiri" className="w-full">
+        <Tabs defaultValue={initialTab} className="w-full">
           <TabsList className="bg-transparent border-0 p-0 w-full sm:w-auto flex gap-3 h-14 mb-8">
             <TabsTrigger value="mandiri" className="border border-border bg-card rounded-xl font-bold px-6 py-2.5 text-sm sm:text-base transition-all data-active:bg-indigo-600 data-active:text-white data-active:border-indigo-600 dark:data-active:bg-indigo-600 dark:data-active:text-white dark:data-active:border-indigo-600 shadow-sm">
               Tryout Mandiri ({mandiriPackages.length})

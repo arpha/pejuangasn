@@ -1,11 +1,11 @@
 'use client';
 
-import { useState } from 'react';
+import { Suspense, useEffect, useState } from 'react';
 import Link from 'next/link';
-import { useRouter } from 'next/navigation';
+import { useRouter, useSearchParams } from 'next/navigation';
 import { useForm } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
-import { GraduationCap, ArrowLeft, Loader2, User, Mail, Phone, Lock, Ticket, Clock, ShieldAlert } from 'lucide-react';
+import { GraduationCap, ArrowLeft, Loader2, User, Mail, Phone, Lock, Ticket, Clock, ShieldAlert, Award } from 'lucide-react';
 import { toast } from 'sonner';
 
 import { Button } from '@/components/ui/button';
@@ -15,23 +15,57 @@ import { Card, CardContent, CardDescription, CardFooter, CardHeader, CardTitle }
 import { registerSchema, RegisterInput } from '@/lib/validations';
 import { supabase } from '@/lib/supabase';
 import { generateSessionToken, useAuthStore } from '@/store/useAuthStore';
+import {
+  completeTryoutAutoEnroll,
+  fetchTryoutInviteContext,
+  type TryoutInviteContext,
+} from '@/lib/tryout-auto-enroll';
 import { LogoIcon } from '@/components/logo';
 
 const IS_REGISTRATION_DISABLED = false;
 
-export default function RegisterPage() {
+function RegisterFormContent() {
   const router = useRouter();
+  const searchParams = useSearchParams();
+  const tryoutId = searchParams.get('tryout') || '';
+  const initialSessionId = searchParams.get('session') || '';
+  const refCodeParam = searchParams.get('ref') || '';
+
   const setProfile = useAuthStore((state) => state.setProfile);
   const setSessionToken = useAuthStore((state) => state.setSessionToken);
   const [isSubmitting, setIsSubmitting] = useState(false);
+  const [inviteCtx, setInviteCtx] = useState<TryoutInviteContext | null>(null);
+  const [selectedSessionId, setSelectedSessionId] = useState(initialSessionId);
 
   const {
     register,
     handleSubmit,
+    setValue,
     formState: { errors },
   } = useForm<RegisterInput>({
     resolver: zodResolver(registerSchema),
   });
+
+  useEffect(() => {
+    if (refCodeParam) {
+      setValue('referralCode', refCodeParam.toUpperCase());
+    }
+  }, [refCodeParam, setValue]);
+
+  useEffect(() => {
+    if (!tryoutId) return;
+    let cancelled = false;
+    fetchTryoutInviteContext(tryoutId).then((ctx) => {
+      if (!ctx || cancelled) return;
+      setInviteCtx(ctx);
+      if (!initialSessionId && ctx.sessions.length > 0) {
+        setSelectedSessionId(ctx.sessions[0].id);
+      }
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [tryoutId, initialSessionId]);
 
   const onSubmit = async (data: RegisterInput) => {
     if (IS_REGISTRATION_DISABLED) {
@@ -113,6 +147,21 @@ export default function RegisterPage() {
 
       setSessionToken(newSessionToken);
       setProfile(clientProfile);
+
+      if (inviteCtx?.pkg) {
+        const enrollOutcome = await completeTryoutAutoEnroll({
+          pkg: inviteCtx.pkg,
+          sessionId: selectedSessionId || undefined,
+          accessToken: authData.session?.access_token,
+        });
+        toast.success(
+          enrollOutcome.message ||
+            'Pendaftaran berhasil! Masa Trial 3 hari akses penuh telah aktif.'
+        );
+        router.push(enrollOutcome.redirectTo);
+        return;
+      }
+
       toast.success('Pendaftaran berhasil! Masa Trial 3 hari akses penuh telah aktif.');
       router.push('/dashboard');
     } catch (err) {
@@ -189,6 +238,37 @@ export default function RegisterPage() {
         ) : (
         <form onSubmit={handleSubmit(onSubmit)}>
           <CardContent className="space-y-5 px-6 sm:px-8 pb-8 pt-0">
+            {inviteCtx?.pkg && (
+              <div className="rounded-2xl border border-amber-500/35 bg-amber-500/10 p-4 space-y-2.5">
+                <div className="flex items-start gap-2.5">
+                  <Award className="h-5 w-5 text-amber-500 shrink-0 mt-0.5" />
+                  <div className="space-y-0.5">
+                    <p className="text-xs font-extrabold uppercase tracking-wider text-amber-600 dark:text-amber-400">
+                      Daftar Akun &amp; Langsung Ikut Tryout
+                    </p>
+                    <p className="text-sm font-bold text-foreground">{inviteCtx.pkg.title}</p>
+                  </div>
+                </div>
+                {inviteCtx.sessions.length > 0 && (
+                  <div className="space-y-1">
+                    <Label className="text-[11px] font-bold text-muted-foreground">
+                      Sesi Gelombang Pilihan:
+                    </Label>
+                    <select
+                      value={selectedSessionId}
+                      onChange={(e) => setSelectedSessionId(e.target.value)}
+                      className="w-full h-9 rounded-lg border border-border bg-background px-3 text-xs font-bold text-foreground"
+                    >
+                      {inviteCtx.sessions.map((s) => (
+                        <option key={s.id} value={s.id}>
+                          {s.name} ({new Date(s.start_time).toLocaleString('id-ID', { dateStyle: 'medium', timeStyle: 'short' })})
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                )}
+              </div>
+            )}
             <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
               {/* Full Name */}
               <div className="space-y-1.5 md:col-span-2">
@@ -335,13 +415,22 @@ export default function RegisterPage() {
                 <>
                   <Loader2 className="mr-2 h-4.5 w-4.5 animate-spin" /> Mendaftar...
                 </>
+              ) : inviteCtx?.pkg ? (
+                'Buat Akun & Daftar Tryout'
               ) : (
                 'Buat Akun'
               )}
             </Button>
             <p className="text-sm text-center text-gray-500 dark:text-slate-400">
               Sudah punya akun?{' '}
-              <Link href="/login" className="text-indigo-600 dark:text-indigo-400 hover:underline font-bold">
+              <Link
+                href={
+                  tryoutId
+                    ? `/login?tryout=${encodeURIComponent(tryoutId)}${selectedSessionId ? `&session=${encodeURIComponent(selectedSessionId)}` : ''}`
+                    : '/login'
+                }
+                className="text-indigo-600 dark:text-indigo-400 hover:underline font-bold"
+              >
                 Masuk Di Sini
               </Link>
             </p>
@@ -350,5 +439,19 @@ export default function RegisterPage() {
         )}
       </Card>
     </div>
+  );
+}
+
+export default function RegisterPage() {
+  return (
+    <Suspense
+      fallback={
+        <div className="min-h-screen bg-background flex items-center justify-center">
+          <Loader2 className="h-8 w-8 animate-spin text-amber-500" />
+        </div>
+      }
+    >
+      <RegisterFormContent />
+    </Suspense>
   );
 }

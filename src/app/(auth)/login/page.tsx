@@ -1,11 +1,11 @@
 'use client';
 
-import { useState } from 'react';
+import { Suspense, useEffect, useState } from 'react';
 import Link from 'next/link';
-import { useRouter } from 'next/navigation';
+import { useRouter, useSearchParams } from 'next/navigation';
 import { useForm } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
-import { GraduationCap, ArrowLeft, Loader2, Mail, Lock } from 'lucide-react';
+import { ArrowLeft, Loader2, Mail, Lock, CalendarClock, Sparkles } from 'lucide-react';
 import { toast } from 'sonner';
 
 import { Button } from '@/components/ui/button';
@@ -16,12 +16,44 @@ import { loginSchema, LoginInput } from '@/lib/validations';
 import { supabase } from '@/lib/supabase';
 import { generateSessionToken, useAuthStore } from '@/store/useAuthStore';
 import { LogoIcon } from '@/components/logo';
+import {
+  completeTryoutAutoEnroll,
+  fetchTryoutInviteContext,
+  type TryoutInviteContext,
+} from '@/lib/tryout-auto-enroll';
 
-export default function LoginPage() {
+function LoginPageContent() {
   const router = useRouter();
+  const searchParams = useSearchParams();
+  const tryoutId = searchParams.get('tryout');
+  const sessionParam = searchParams.get('session');
+
   const setProfile = useAuthStore((state) => state.setProfile);
   const setSessionToken = useAuthStore((state) => state.setSessionToken);
   const [isSubmitting, setIsSubmitting] = useState(false);
+  const [tryoutCtx, setTryoutCtx] = useState<TryoutInviteContext | null>(null);
+  const [selectedSessionId, setSelectedSessionId] = useState<string>(sessionParam || '');
+
+  useEffect(() => {
+    if (!tryoutId) return;
+    let active = true;
+    fetchTryoutInviteContext(tryoutId).then((ctx) => {
+      if (!active || !ctx) return;
+      setTryoutCtx(ctx);
+      if (sessionParam && ctx.sessions.some((s) => s.id === sessionParam)) {
+        setSelectedSessionId(sessionParam);
+      } else if (ctx.sessions.length > 0 && !selectedSessionId) {
+        setSelectedSessionId(ctx.sessions[0].id);
+      }
+    });
+    return () => {
+      active = false;
+    };
+  }, [tryoutId, sessionParam, selectedSessionId]);
+
+  const registerHref = tryoutId
+    ? `/register?tryout=${encodeURIComponent(tryoutId)}${selectedSessionId ? `&session=${encodeURIComponent(selectedSessionId)}` : ''}`
+    : '/register';
 
   const {
     register,
@@ -93,6 +125,17 @@ export default function LoginPage() {
       setSessionToken(newSessionToken);
       setProfile(mergedProfile);
 
+      if (tryoutCtx?.pkg) {
+        const autoResult = await completeTryoutAutoEnroll({
+          pkg: tryoutCtx.pkg,
+          sessionId: selectedSessionId || sessionParam || undefined,
+          accessToken: authData.session?.access_token,
+        });
+        toast.success(autoResult.message || 'Login berhasil! Selamat datang kembali.');
+        router.push(autoResult.redirectTo);
+        return;
+      }
+
       toast.success('Login berhasil! Selamat datang kembali.');
       router.push('/dashboard');
     } catch (err) {
@@ -127,6 +170,44 @@ export default function LoginPage() {
         </CardHeader>
         <form onSubmit={handleSubmit(onSubmit)}>
           <CardContent className="space-y-5 px-6 sm:px-8 pb-8 pt-0">
+            {tryoutCtx?.pkg && (
+              <div className="rounded-2xl border border-indigo-200 dark:border-indigo-500/30 bg-indigo-50/80 dark:bg-indigo-500/10 p-3.5 space-y-2.5">
+                <div className="flex items-start gap-2.5">
+                  <Sparkles className="h-4 w-4 text-indigo-600 dark:text-indigo-400 shrink-0 mt-0.5" />
+                  <div className="min-w-0">
+                    <p className="text-[11px] font-bold uppercase tracking-wider text-indigo-600 dark:text-indigo-300">
+                      Masuk & Langsung Terdaftar Tryout
+                    </p>
+                    <p className="text-sm font-bold text-gray-900 dark:text-white truncate">
+                      {tryoutCtx.pkg.title}
+                    </p>
+                  </div>
+                </div>
+                {tryoutCtx.sessions.length > 0 && (
+                  <div className="space-y-1">
+                    <Label
+                      htmlFor="login-tryout-session"
+                      className="text-[11px] font-semibold text-gray-600 dark:text-slate-300 flex items-center gap-1"
+                    >
+                      <CalendarClock className="h-3.5 w-3.5" /> Pilih Sesi Ujian
+                    </Label>
+                    <select
+                      id="login-tryout-session"
+                      value={selectedSessionId}
+                      onChange={(e) => setSelectedSessionId(e.target.value)}
+                      className="w-full h-9 px-3 rounded-xl text-xs font-medium bg-white dark:bg-slate-900 border border-indigo-200 dark:border-indigo-500/30 text-gray-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-indigo-500"
+                    >
+                      {tryoutCtx.sessions.map((s) => (
+                        <option key={s.id} value={s.id}>
+                          {s.name}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                )}
+              </div>
+            )}
+
             {/* Email Field */}
             <div className="space-y-1.5">
               <Label htmlFor="email" className="text-xs font-bold text-gray-500 dark:text-slate-300 uppercase tracking-wider">
@@ -181,7 +262,7 @@ export default function LoginPage() {
             </Button>
             <p className="text-sm text-center text-gray-500 dark:text-slate-400">
               Belum punya akun?{' '}
-              <Link href="/register" className="text-indigo-600 dark:text-indigo-400 hover:underline font-bold">
+              <Link href={registerHref} className="text-indigo-600 dark:text-indigo-400 hover:underline font-bold">
                 Daftar Gratis
               </Link>
             </p>
@@ -189,5 +270,19 @@ export default function LoginPage() {
         </form>
       </Card>
     </div>
+  );
+}
+
+export default function LoginPage() {
+  return (
+    <Suspense
+      fallback={
+        <div className="min-h-screen flex items-center justify-center bg-[#F8FAFC] dark:bg-[#0F172A]">
+          <Loader2 className="h-6 w-6 animate-spin text-indigo-500" />
+        </div>
+      }
+    >
+      <LoginPageContent />
+    </Suspense>
   );
 }
