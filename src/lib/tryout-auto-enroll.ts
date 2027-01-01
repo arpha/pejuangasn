@@ -11,25 +11,20 @@ export async function fetchTryoutInviteContext(
 ): Promise<TryoutInviteContext | null> {
   if (!packageId) return null;
 
-  const { data: pkg, error } = await supabase
-    .from('packages')
-    .select('*')
-    .eq('id', packageId)
-    .maybeSingle();
-
-  if (error || !pkg) return null;
-
-  const { data: sessions } = await supabase
-    .from('package_sessions')
-    .select('*')
-    .eq('package_id', packageId)
-    .order('sort_order', { ascending: true })
-    .order('start_time', { ascending: true });
-
-  return {
-    pkg: pkg as Package,
-    sessions: (sessions || []) as PackageSession[],
-  };
+  try {
+    const res = await fetch(`/api/tryout/invite/${encodeURIComponent(packageId)}`, {
+      cache: 'no-store',
+    });
+    if (!res.ok) return null;
+    const json = await res.json();
+    if (!json?.pkg) return null;
+    return {
+      pkg: json.pkg as Package,
+      sessions: (json.sessions || []) as PackageSession[],
+    };
+  } catch {
+    return null;
+  }
 }
 
 /**
@@ -116,4 +111,40 @@ export async function completeTryoutAutoEnroll(params: {
       enrolled: false,
     };
   }
+}
+
+/**
+ * Shares a Tryout Akbar invite link via the Web Share API when supported,
+ * falling back to copying the invite URL to the clipboard.
+ */
+export async function shareTryoutInvite(params: {
+  packageId: string;
+  title: string;
+  sessionId?: string | null;
+}): Promise<'shared' | 'copied' | 'cancelled'> {
+  if (typeof window === 'undefined') return 'cancelled';
+
+  const sessionQuery = params.sessionId
+    ? `?session=${encodeURIComponent(params.sessionId)}`
+    : '';
+  const url = `${window.location.origin}/tryout-akbar/${params.packageId}${sessionQuery}`;
+  const shareText = `Yuk ikut "${params.title}" di KelasKuy! Daftar & langsung dapat tiket tryout di sini:`;
+
+  if (typeof navigator !== 'undefined' && typeof navigator.share === 'function') {
+    try {
+      await navigator.share({
+        title: params.title,
+        text: shareText,
+        url,
+      });
+      return 'shared';
+    } catch (err) {
+      if ((err as Error)?.name === 'AbortError') {
+        return 'cancelled';
+      }
+    }
+  }
+
+  await navigator.clipboard.writeText(url);
+  return 'copied';
 }

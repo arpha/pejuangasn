@@ -4,11 +4,12 @@ import { useEffect, useState } from 'react';
 import { useQuery, useMutation } from '@tanstack/react-query';
 import { useRouter, useSearchParams } from 'next/navigation';
 import Link from 'next/link';
-import { Award, Lock, Crown, Loader2, Play, Calendar, DollarSign, CheckCircle2, Clock, BookOpen } from 'lucide-react';
+import { Award, Lock, Crown, Loader2, Play, Calendar, DollarSign, CheckCircle2, Clock, BookOpen, Share2 } from 'lucide-react';
 import { toast } from 'sonner';
 import { supabase } from '@/lib/supabase';
 import { useAuthStore } from '@/store/useAuthStore';
 import { useProgramAccess } from '@/hooks/useProgramAccess';
+import { shareTryoutInvite } from '@/lib/tryout-auto-enroll';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardDescription, CardFooter, CardHeader, CardTitle } from '@/components/ui/card';
 import { Tabs, TabsList, TabsTrigger, TabsContent } from '@/components/ui/tabs';
@@ -573,6 +574,32 @@ export default function TryoutsPage() {
               Papan Peringkat
             </Button>
           </Link>
+
+          {isKelompok && (
+            <Button
+              type="button"
+              variant="outline"
+              size="icon"
+              title="Bagikan Link Undangan"
+              aria-label="Bagikan Link Undangan"
+              onClick={async () => {
+                try {
+                  const result = await shareTryoutInvite({
+                    packageId: pack.id,
+                    title: pack.title,
+                  });
+                  if (result === 'copied') {
+                    toast.success('Link undangan Tryout berhasil disalin!');
+                  }
+                } catch {
+                  toast.error('Gagal membagikan link undangan.');
+                }
+              }}
+              className="h-11 w-11 shrink-0 border-border bg-background hover:bg-muted text-foreground rounded-xl"
+            >
+              <Share2 className="h-4 w-4" />
+            </Button>
+          )}
 
           {isKelompok && !isEnrolled ? (
             <Button

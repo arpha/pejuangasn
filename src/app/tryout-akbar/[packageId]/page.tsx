@@ -13,6 +13,7 @@ import {
   HelpCircle,
   Loader2,
   LogIn,
+  Share2,
   ShieldCheck,
   UserPlus,
   Users,
@@ -25,6 +26,7 @@ import { Logo } from '@/components/logo';
 import { ThemeToggle } from '@/components/theme-toggle';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent } from '@/components/ui/card';
+import { shareTryoutInvite, fetchTryoutInviteContext } from '@/lib/tryout-auto-enroll';
 import type { Package, PackageSession } from '@/types';
 
 export default function TryoutAkbarInvitePage() {
@@ -36,34 +38,17 @@ export default function TryoutAkbarInvitePage() {
   const [selectedSessionId, setSelectedSessionId] = useState<string>('');
   const [isEnrolling, setIsEnrolling] = useState(false);
 
-  const { data: pkg, isLoading: isLoadingPkg } = useQuery<Package | null>({
+  const { data: inviteCtx, isLoading: isLoadingPkg } = useQuery<{
+    pkg: Package;
+    sessions: PackageSession[];
+  } | null>({
     queryKey: ['public-tryout-akbar', packageId],
-    queryFn: async () => {
-      const { data, error } = await supabase
-        .from('packages')
-        .select('*')
-        .eq('id', packageId)
-        .maybeSingle();
-      if (error || !data) return null;
-      return data as Package;
-    },
+    queryFn: () => fetchTryoutInviteContext(packageId),
     enabled: Boolean(packageId),
   });
 
-  const { data: sessions = [] } = useQuery<PackageSession[]>({
-    queryKey: ['public-tryout-akbar-sessions', packageId],
-    queryFn: async () => {
-      const { data, error } = await supabase
-        .from('package_sessions')
-        .select('*')
-        .eq('package_id', packageId)
-        .order('sort_order', { ascending: true })
-        .order('start_time', { ascending: true });
-      if (error) return [];
-      return (data || []) as PackageSession[];
-    },
-    enabled: Boolean(packageId),
-  });
+  const pkg = inviteCtx?.pkg || null;
+  const sessions = inviteCtx?.sessions || [];
 
   const { data: countsData } = useQuery<{
     counts: Record<string, number>;
@@ -237,15 +222,39 @@ export default function TryoutAkbarInvitePage() {
       <main className="flex-1 max-w-3xl w-full mx-auto px-4 sm:px-6 py-8 sm:py-12">
         <Card className="bg-card border-border rounded-3xl shadow-xl overflow-hidden">
           <div className="bg-gradient-to-r from-[#101B33] to-[#182645] text-white p-6 sm:p-8 border-b border-white/10 space-y-3">
-            <div className="flex flex-wrap items-center gap-2">
-              <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-[11px] font-extrabold uppercase tracking-wider bg-amber-400 text-slate-950">
-                <Award className="h-3.5 w-3.5" /> Tryout Akbar KelasKuy
-              </span>
-              <span className="inline-flex items-center px-3 py-1 rounded-full text-[11px] font-extrabold uppercase tracking-wider bg-white/10 text-amber-300 border border-white/15">
-                {isFreeLabel
-                  ? 'Gratis (Cukup Daftar Akun)'
-                  : `Tiket Rp ${new Intl.NumberFormat('id-ID').format(pkg.price || 0)}`}
-              </span>
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="flex flex-wrap items-center gap-2">
+                <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-[11px] font-extrabold uppercase tracking-wider bg-amber-400 text-slate-950">
+                  <Award className="h-3.5 w-3.5" /> Tryout Akbar KelasKuy
+                </span>
+                <span className="inline-flex items-center px-3 py-1 rounded-full text-[11px] font-extrabold uppercase tracking-wider bg-white/10 text-amber-300 border border-white/15">
+                  {isFreeLabel
+                    ? 'Gratis (Cukup Daftar Akun)'
+                    : `Tiket Rp ${new Intl.NumberFormat('id-ID').format(pkg.price || 0)}`}
+                </span>
+              </div>
+              <Button
+                type="button"
+                size="sm"
+                variant="outline"
+                onClick={async () => {
+                  try {
+                    const result = await shareTryoutInvite({
+                      packageId: pkg.id,
+                      title: pkg.title,
+                      sessionId: selectedSessionId || undefined,
+                    });
+                    if (result === 'copied') {
+                      toast.success('Link undangan Tryout Akbar berhasil disalin!');
+                    }
+                  } catch {
+                    toast.error('Gagal membagikan link undangan.');
+                  }
+                }}
+                className="bg-white/10 hover:bg-white/20 text-white border-white/20 font-bold text-xs gap-1.5 rounded-xl"
+              >
+                <Share2 className="h-3.5 w-3.5" /> Bagikan
+              </Button>
             </div>
 
             <h1 className="text-2xl sm:text-3xl font-black tracking-tight">{pkg.title}</h1>
