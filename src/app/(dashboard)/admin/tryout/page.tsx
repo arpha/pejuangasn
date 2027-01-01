@@ -17,7 +17,8 @@ import {
   HelpCircle,
   X,
   FileText,
-  Shuffle
+  Shuffle,
+  BellRing
 } from 'lucide-react';
 import { toast } from 'sonner';
 
@@ -120,6 +121,55 @@ export default function AdminTryoutManagementPage() {
 
   const [isSavingPkg, setIsSavingPkg] = useState(false);
   const [isDeletingPkg, setIsDeletingPkg] = useState(false);
+  const [isSendingReminder, setIsSendingReminder] = useState(false);
+
+  const handleSendWaReminder = async () => {
+    if (!selectedPkg || isSendingReminder) return;
+    if (
+      !confirm(
+        `Kirim pengingat WhatsApp ke semua peserta terdaftar di "${selectedPkg.title}" yang belum mulai mengerjakan?`
+      )
+    ) {
+      return;
+    }
+
+    setIsSendingReminder(true);
+    try {
+      const {
+        data: { session },
+      } = await supabase.auth.getSession();
+      if (!session?.access_token) {
+        toast.error('Sesi admin tidak valid, silakan login ulang.');
+        return;
+      }
+
+      const res = await fetch('/api/cron/tryout-reminders', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${session.access_token}`,
+        },
+        body: JSON.stringify({ packageId: selectedPkg.id }),
+      });
+
+      const json = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        throw new Error(json.error || 'Gagal mengirim pengingat WhatsApp');
+      }
+
+      const sent = json.result?.sentCount ?? 0;
+      const total = json.result?.totalTargets ?? 0;
+      if (total === 0) {
+        toast.info('Tidak ada peserta terdaftar yang belum mulai mengerjakan (atau nomor WA kosong).');
+      } else {
+        toast.success(`Pengingat WhatsApp terkirim ke ${sent} dari ${total} peserta!`);
+      }
+    } catch (err) {
+      toast.error((err as Error).message || 'Gagal mengirim pengingat WhatsApp');
+    } finally {
+      setIsSendingReminder(false);
+    }
+  };
 
   // Question Search & Filter State
   const [questionSearch, setQuestionSearch] = useState('');
@@ -1797,19 +1847,36 @@ export default function AdminTryoutManagementPage() {
                   {!isEditingPkg && (
                     <div className="flex flex-wrap gap-2">
                       {selectedPkg.category === 'KELOMPOK' && (
-                        <Button
-                          type="button"
-                          variant="outline"
-                          size="sm"
-                          onClick={() => {
-                            const inviteUrl = `${window.location.origin}/tryout-akbar/${selectedPkg.id}`;
-                            navigator.clipboard.writeText(inviteUrl);
-                            toast.success('Link undangan Tryout Akbar disalin!');
-                          }}
-                          className="border-amber-500/40 bg-amber-500/10 hover:bg-amber-500/20 text-amber-600 dark:text-amber-400 font-bold text-xs"
-                        >
-                          Salin Link Undangan
-                        </Button>
+                        <>
+                          <Button
+                            type="button"
+                            variant="outline"
+                            size="sm"
+                            onClick={() => {
+                              const inviteUrl = `${window.location.origin}/tryout-akbar/${selectedPkg.id}`;
+                              navigator.clipboard.writeText(inviteUrl);
+                              toast.success('Link undangan Tryout Akbar disalin!');
+                            }}
+                            className="border-amber-500/40 bg-amber-500/10 hover:bg-amber-500/20 text-amber-600 dark:text-amber-400 font-bold text-xs"
+                          >
+                            Salin Link Undangan
+                          </Button>
+                          <Button
+                            type="button"
+                            variant="outline"
+                            size="sm"
+                            disabled={isSendingReminder}
+                            onClick={handleSendWaReminder}
+                            className="border-emerald-500/40 bg-emerald-500/10 hover:bg-emerald-500/20 text-emerald-600 dark:text-emerald-400 font-bold text-xs flex items-center gap-1.5"
+                          >
+                            {isSendingReminder ? (
+                              <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                            ) : (
+                              <BellRing className="h-3.5 w-3.5" />
+                            )}
+                            Kirim Pengingat WA
+                          </Button>
+                        </>
                       )}
                       {selectedPkg.category !== 'MANDIRI' && (
                         <Button 

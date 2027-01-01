@@ -27,6 +27,11 @@ function LoginPageContent() {
   const searchParams = useSearchParams();
   const tryoutId = searchParams.get('tryout');
   const sessionParam = searchParams.get('session');
+  const redirectParam = searchParams.get('redirect');
+  const safeRedirectPath =
+    redirectParam && redirectParam.startsWith('/') && !redirectParam.startsWith('//')
+      ? redirectParam
+      : null;
 
   const setProfile = useAuthStore((state) => state.setProfile);
   const setSessionToken = useAuthStore((state) => state.setSessionToken);
@@ -137,7 +142,7 @@ function LoginPageContent() {
       }
 
       toast.success('Login berhasil! Selamat datang kembali.');
-      router.push('/dashboard');
+      router.push(safeRedirectPath || '/dashboard');
     } catch (err) {
       const error = err as Error;
       toast.error(error.message || 'Email atau password salah');

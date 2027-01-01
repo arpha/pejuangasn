@@ -29,6 +29,7 @@ import { Button } from '@/components/ui/button';
 import { ThemeToggle } from '@/components/theme-toggle';
 import { Logo, LogoIcon } from '@/components/logo';
 import { supabase } from '@/lib/supabase';
+import { TryoutReminderBanner } from '@/components/TryoutReminderBanner';
 
 export default function DashboardLayout({ children }: { children: React.ReactNode }) {
   const router = useRouter();
@@ -45,7 +46,11 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
     // Client-side route protection
     if (!loading && !profile && !isPublicRoute) {
       toast.error('Harap login terlebih dahulu');
-      router.push('/login');
+      const redirectTarget =
+        pathname && pathname !== '/' && pathname !== '/dashboard'
+          ? `/login?redirect=${encodeURIComponent(pathname)}`
+          : '/login';
+      router.push(redirectTarget);
       return;
     }
 
@@ -365,6 +370,7 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
 
         {/* Main Content Area */}
         <main className="flex-1 overflow-y-auto p-6 md:p-10 max-w-7xl mx-auto w-full">
+          {profile && <TryoutReminderBanner />}
           {children}
         </main>
       </div>
